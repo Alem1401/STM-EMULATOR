@@ -38,6 +38,15 @@ Only main.c is needed: the simulator writes what CubeMX would have generated nex
 stm32f4xx_hal_msp.c, the TIM time base, FreeRTOSConfig.h). PWM/UART pins use CubeMX's default pins
 (listed under *Code check → Filled in automatically*). If your code uses pin labels like `LED_Pin`, pick their pins in *Code check*.
 
+## Windows warnings (safe to continue)
+* **"Windows protected your PC"** when starting `START SIMULATOR.bat`: Windows shows this for any unsigned `.bat`
+  downloaded from the internet (e.g. *Code → Download ZIP*). Click **More info → Run anyway**.
+  To stop it for good: right-click the ZIP → **Properties** → tick **Unblock** → OK *before* extracting, or run this
+  in PowerShell inside the extracted folder: `Get-ChildItem -Recurse | Unblock-File`.
+  Cloning with `git clone https://github.com/Alem1401/STM-EMULATOR.git` avoids the warning completely.
+* **"Windows Defender Firewall has blocked some features"** for Python or Renode: the simulator only uses the local
+  address `127.0.0.1` (nothing goes to the internet), so **Cancel** or **Allow** both work.
+
 ## Board facts
 * STM32F401CCU6, 25 MHz HSE crystal, HSI 16 MHz, max 84 MHz, APB1 max 42 MHz.
 * On-board LED **PC13 lights when the pin is LOW**. KEY button **PA0 → GND** (configure a pull-up).
