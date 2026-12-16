@@ -1,61 +1,164 @@
-# STM32 Simulator — STM32F401CCU6 "Blackpill" (no board needed)
+# STM32 Emulator — Blackpill (STM32F401CCU6)
 
-Paste the **main.c** that STM32CubeIDE generated, press **▶ Run**, and watch the pins, LED, timers,
-FreeRTOS tasks and UART on a virtual Blackpill. Built on the Renode emulator, so it runs your real compiled code.
+Emulator za STM32 Blackpill pločicu: vježbaj programiranje mikrokontrolera **bez fizičke pločice**.
+Zalijepiš `main.c` koji ti je napravio STM32CubeIDE, pritisneš **▶ Run** i vidiš kako bi se program ponašao
+na pravoj pločici — pinovi, LED, dugme, timeri, prekidi, UART i FreeRTOS, sve uživo.
 
-## 1. Install (once)
-| What | Where | Why |
-|---|---|---|
-| **Python 3.10+** | python.org/downloads — tick **"Add python.exe to PATH"** | runs the simulator window |
-| **Renode** (Windows `.msi`) | github.com/renode/renode/releases | the emulator |
-| **STM32CubeIDE** *or* Arm GNU Toolchain | st.com / developer.arm.com | the C compiler (you probably already have CubeIDE) |
+Program se ne "glumi": tvoj kod se kompajlira u pravi ARM mašinski kod (isti kompajler kao u CubeIDE-u)
+i izvršava na emuliranom STM32F401 čipu (emulator [Renode](https://renode.io)).
 
-HAL drivers, CMSIS and FreeRTOS are already inside the `vendor` folder.
+---
 
-## 2. Start
-If you downloaded the ZIP (*Code → Download ZIP*), **extract it first** (right-click → *Extract All…*, or WinRAR
-*Extract to…*) — starting the .bat from inside the ZIP does not work. Then double-click **START SIMULATOR.bat**. A window opens. (The first Run compiles the HAL library once, ~20 s.)
-The **⚙ Setup** button shows whether everything was found.
+## Šta može
 
-## 3. Use
-1. In CubeIDE open `Core/Src/main.c`, press **Ctrl+A, Ctrl+C**; in the simulator press **📋 Paste main.c** (or Ctrl+V into the editor,
-   drag & drop the file, or **📂 Open → whole CubeIDE project**).
-2. Read **Problems** under the code — mistakes are explained while you type (click one to jump to the line).
-3. **▶ Run** (Ctrl+Enter). Pins light up live: yellow = HIGH, dark = LOW, green = input, purple = timer/UART pin.
-4. **KEY** button = PA0 (hold it). Click any green input lamp/pin to switch it HIGH/LOW.
-5. Tabs: **Signals** (logic analyzer) · **Timers & clocks** (calculated *and* live periods) · **FreeRTOS** (which task runs) ·
-   **Console** (printf / UART) · **Code check** (what your code configures) · **Generated files**.
+| | |
+|---|---|
+| **GPIO** | izlazi i ulazi, LED na PC13, dugme KEY (PA0), pull-up / pull-down |
+| **Prekidi** | EXTI (dugme), timer prekidi, NVIC prioriteti |
+| **Timeri** | `HAL_TIM_Base_Start_IT`, PWM, output compare — periodi se računaju iz tvog takta |
+| **Takt** | HSI, HSE (25 MHz), PLL, djelitelji AHB/APB — sve iz tvoje `SystemClock_Config()` |
+| **UART** | `HAL_UART_Transmit`, `printf`, slanje teksta prema mikrokontroleru |
+| **FreeRTOS** | taskovi, `osDelay`, semafori, mutexi, queue, notifikacije, softverski timeri |
+| **Editor kola** | spajanje LED-ica, RGB LED, tastera, prekidača, otpornika, 7-segmentnog displeja, buzzera (kao Wokwi) |
+| **Provjera koda** | greške i tipični propusti objašnjeni jednostavnim jezikom, s brojem linije |
 
-### Circuit editor (like Wokwi)
-The **🔌 Circuit** view shows the real Blackpill with its header pins. Add parts with **＋ LED / RGB LED / Push button /
-Switch / Resistor / 7-segment / Buzzer**, then click a leg and a pin to connect a wire. Everything reacts live:
-* LED: anode **A** → pin, cathode **K** → GND lights on HIGH (or A → 3V3, K → pin lights on LOW). PWM = brightness.
-* Button/switch between a pin and **GND** (use `GPIO_PULLUP`) or **3V3** (use `GPIO_PULLDOWN`) drives the input.
-* A pin that outputs HIGH wired straight to GND is shown as a **short circuit**.
-* **⚡ Auto-wire from code** puts an LED on every output pin and a button on every input pin of your MX_GPIO_Init.
-* Drag parts to move, select + `Del` deletes, `R` rotates, mouse wheel zooms. ⤓ / ⤒ save and load `circuit.json`.
+Dovoljan je **samo `main.c`**. Fajlove koje CubeMX pravi pored njega (`main.h`, `stm32f4xx_it.c`,
+`stm32f4xx_hal_msp.c`, `FreeRTOSConfig.h` …) emulator napravi sam.
 
-Only main.c is needed: the simulator writes what CubeMX would have generated next to it (main.h, stm32f4xx_it.c,
-stm32f4xx_hal_msp.c, the TIM time base, FreeRTOSConfig.h). PWM/UART pins use CubeMX's default pins
-(listed under *Code check → Filled in automatically*). If your code uses pin labels like `LED_Pin`, pick their pins in *Code check*.
+**Ne simulira se:** ADC vrijednosti, I2C/SPI uređaji (senzori, displeji), DMA, USB.
 
-## Windows warnings (safe to continue)
-* **"Windows protected your PC"** when starting `START SIMULATOR.bat`: Windows shows this for any unsigned `.bat`
-  downloaded from the internet (e.g. *Code → Download ZIP*). Click **More info → Run anyway**.
-  To stop it for good: right-click the ZIP → **Properties** → tick **Unblock** → OK *before* extracting, or run this
-  in PowerShell inside the extracted folder: `Get-ChildItem -Recurse | Unblock-File`.
-  Cloning with `git clone https://github.com/Alem1401/STM-EMULATOR.git` avoids the warning completely.
-* **"Windows Defender Firewall has blocked some features"** for Python or Renode: the simulator only uses the local
-  address `127.0.0.1` (nothing goes to the internet), so **Cancel** or **Allow** both work.
+---
 
-## Board facts
-* STM32F401CCU6, 25 MHz HSE crystal, HSI 16 MHz, max 84 MHz, APB1 max 42 MHz.
-* On-board LED **PC13 lights when the pin is LOW**. KEY button **PA0 → GND** (configure a pull-up).
+## 1. Instalacija (samo prvi put)
 
-## Limits
-Simulated: CPU, GPIO, EXTI, NVIC, SysTick, RCC clocks, timers (interrupts, PWM, output compare), UART, FreeRTOS.
-Not simulated: ADC values, I2C/SPI devices, DMA, USB. Busy loops `for(i=0;i<100000;i++)` run at an approximate speed —
-`HAL_Delay`, `osDelay` and timers are exact.
+Potrebna su tri programa. Ako ih već imaš, preskoči.
 
-## Command line (optional)
-    python -m sim.headless examples\ex01_blink_pc13.c --seconds 3 --press PA0@1.0-1.2
+### Python 3.10 ili noviji
+Pokreće prozor emulatora.
+1. Skini sa **https://www.python.org/downloads/**
+2. Na prvom ekranu instalacije **obavezno označi „Add python.exe to PATH“** (dole na dnu), pa *Install Now*.
+
+> Ako ovo propustiš, emulator javlja „Python is not installed“. Rješenje: ponovo pokreni instalaciju → *Modify* → označi *Add Python to environment variables*.
+
+### Renode
+Sam emulator čipa.
+1. Otvori **https://github.com/renode/renode/releases**
+2. Kod najnovije verzije, pod *Assets*, skini fajl **`renode_X.Y.Z.msi`** (Windows instalacija) i instaliraj.
+
+### STM32CubeIDE
+U njemu je kompajler koji emulator koristi. Ako već radiš u CubeIDE-u — imaš ga, ništa ne treba.
+Inače: **https://www.st.com/en/development-tools/stm32cubeide.html** (traži besplatnu ST registraciju).
+*(Alternativa: Arm GNU Toolchain sa developer.arm.com.)*
+
+HAL biblioteke, CMSIS i FreeRTOS su već uključeni u ovaj repozitorij — njih ne treba skidati.
+
+---
+
+## 2. Preuzimanje
+
+### Opcija A — ZIP (najjednostavnije)
+1. Na vrhu ove stranice: zeleno dugme **Code → Download ZIP**.
+2. **Raspakuj ZIP**: desni klik na fajl → **Extract All…** (ili u WinRAR-u **Extract to „STM-EMULATOR-main\“**).
+
+> **Zašto raspakivati?** Emulator se sastoji od više foldera (`gui`, `sim`, `vendor` …) koji moraju biti jedni pored drugih.
+> Ako `START SIMULATOR.bat` pokreneš direktno iz WinRAR-a, on izvuče samo taj jedan fajl u privremeni folder i ostatak ne
+> može pronaći — tada se pojavi poruka da treba raspakovati ZIP.
+
+### Opcija B — git
+```
+git clone https://github.com/Alem1401/STM-EMULATOR.git
+```
+Kasnije, za novu verziju: `git pull` u tom folderu.
+
+---
+
+## 3. Pokretanje
+
+U raspakovanom folderu dvoklik na **`START SIMULATOR.bat`**.
+
+- Otvori se crni prozor (to je emulator u pozadini — **ostavi ga otvorenog**) i prozor emulatora.
+- Kad zatvoriš crni prozor, emulator se gasi.
+- Dugme **⚙ Setup** u prozoru pokazuje da li su Python, Renode i kompajler pronađeni.
+- **Prvi Run traje ~20 sekundi** (jednom se kompajlira HAL biblioteka), kasnije je brzo.
+
+---
+
+## 4. Korištenje
+
+1. U CubeIDE-u otvori `Core/Src/main.c` → **Ctrl+A**, **Ctrl+C**.
+2. U emulatoru klikni **📋 Paste main.c** (ili klikni u editor pa Ctrl+V).
+   Može i: prevući fajl u editor, ili **📂 Open → whole CubeIDE project**.
+3. Pogledaj **Problems** ispod koda — greške se objašnjavaju dok pišeš; klik vodi na liniju.
+4. **▶ Run** (Ctrl+Enter).
+5. Gledaj pločicu desno: pinovi se boje uživo (žuto = HIGH, tamno = LOW, zeleno = ulaz, ljubičasto = timer/UART).
+6. **KEY** dugme (PA0) drži mišem; ulazne pinove možeš i kliknuti da ih prebaciš HIGH/LOW.
+
+Tabovi ispod pločice:
+- **Signals** — logički analizator (vremenski dijagram pinova)
+- **Timers & clocks** — takt i periodi timera, izračunati iz koda i izmjereni uživo
+- **FreeRTOS** — koji task radi, koliko često
+- **Console** — `printf` i UART
+- **Code check** — šta tvoj kod podešava (pinovi, takt, timeri, taskovi)
+- **Generated files** — fajlovi koje bi CubeMX napravio, a emulator ih je dodao
+
+Primjeri programa su u meniju **📚 Examples** (treptanje LED-a, dugme s prekidom, timer, PWM, UART, FreeRTOS …).
+
+### Editor kola (🔌 Circuit)
+Prava Blackpill pločica sa svim pinovima. Dodaj dijelove (**＋ LED**, **＋ Push button** …), pa klikni nogu dijela i pin da
+ih spojiš žicom. Sve reaguje uživo:
+- **LED:** anoda **A** na pin, katoda **K** na GND → svijetli kad je pin HIGH. Kod PWM-a jačina prati duty.
+- **Taster/prekidač** između pina i **GND** (u kodu `GPIO_PULLUP`) ili **3V3** (`GPIO_PULLDOWN`) mijenja ulaz.
+- Izlaz koji je HIGH spojen direktno na GND označi se kao **kratak spoj**.
+- **⚡ Auto-wire from code** stavi LED na svaki izlazni i taster na svaki ulazni pin iz tvog `MX_GPIO_Init`.
+- Pomjeranje: prevuci dio · brisanje: označi + `Del` · rotacija: `R` · zum: točkić miša · ⤓/⤒ snimi/učitaj kolo.
+
+---
+
+## Upozorenja koja Windows prikaže — i zašto su bezopasna
+
+**„Windows protected your PC“ (plavi prozor) pri pokretanju `START SIMULATOR.bat`**
+Windows ovo prikazuje za svaki `.bat` fajl skinut s interneta koji nema digitalni potpis izdavača — nije znak virusa.
+Klikni **More info → Run anyway**.
+Da se više ne pojavljuje: prije raspakivanja desni klik na ZIP → **Properties** → označi **Unblock** → OK.
+(Kod `git clone` se ovo upozorenje ne pojavljuje.)
+
+**„Windows Defender Firewall has blocked some features“ za Python ili Renode**
+Prozor emulatora komunicira s emulatorom preko lokalne adrese `127.0.0.1` — ništa ne ide na internet.
+Možeš kliknuti i **Allow** i **Cancel**, radi u oba slučaja.
+
+---
+
+## Česti problemi
+
+| Problem | Rješenje |
+|---|---|
+| „Python is not installed“ | Python nije u PATH-u — vidi korak 1 (Add python.exe to PATH). |
+| „The simulator files were not found…“ | ZIP nije raspakovan — vidi korak 2. |
+| ⚙ Setup: ❌ Renode | Instaliraj Renode (`.msi`), pa ponovo pokreni `START SIMULATOR.bat`. |
+| ⚙ Setup: ❌ ARM compiler | Instaliraj STM32CubeIDE (ili Arm GNU Toolchain). |
+| Prvi Run dugo traje | Normalno: jednom se kompajlira HAL (~20 s). |
+| LED na PC13 ne svijetli | PC13 LED svijetli kad je pin **LOW** (`GPIO_PIN_RESET`). |
+| Dugme ne reaguje | KEY spaja PA0 na GND — u kodu treba `GPIO_PULLUP`. Za EXTI treba i `HAL_NVIC_EnableIRQ(EXTI0_IRQn)`. |
+
+---
+
+## Razlike u odnosu na pravu pločicu
+
+Ako program radi ovdje, gotovo sigurno radi i na pločici. Na umu imaj:
+- **Pravo dugme „odskače“** (bounce) — jedan pritisak može okinuti prekid 2–3 puta; ovdje je pritisak uvijek čist.
+- **Zaboravljen `__HAL_RCC_GPIOx_CLK_ENABLE()`**: na pločici pin ne radi, ovdje radi — ali emulator to upozori.
+- **Busy-wait petlje** `for(i=0;i<100000;i++)` traju približno; `HAL_Delay`, `osDelay` i timeri su tačni.
+
+---
+
+## Za napredne
+
+Pokretanje bez prozora (ispisuje vremenski dijagram pinova):
+```
+python -m sim.headless examples\ex01_blink_pc13.c --seconds 3 --press PA0@1.0-1.2
+```
+
+Kako radi: `sim/analyze.py` čita kod (pinovi, takt, timeri, taskovi), `sim/cubegen.py` dopunjava CubeMX fajlove,
+`sim/build.py` kompajlira s arm-none-eabi-gcc, a Renode izvršava program; `gui/` je prozor emulatora.
+
+**Licence uključenih biblioteka:** STM32 HAL (BSD-3-Clause), CMSIS (Apache-2.0), FreeRTOS (MIT).
