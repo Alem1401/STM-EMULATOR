@@ -74,6 +74,22 @@
   .lamp.planned { border-style:dashed; opacity:.75; }
   #stuck { position:absolute; left:10px; right:10px; bottom:10px; background:#2a1010f2; border:1px solid #8a2a2a; border-radius:10px; padding:10px 14px; display:none; z-index:4; }
   #stuck b { color:#ff8b8b; }
+  .boardpanel { flex-direction:column; padding:0; height:var(--bph, 56vh); min-height:180px; }
+  .bptabs { display:flex; gap:4px; padding:6px 10px 0; background:var(--panel2); border-bottom:1px solid var(--line); }
+  .bptab { padding:4px 12px; border-radius:6px 6px 0 0; cursor:pointer; color:var(--dim); border:1px solid transparent; border-bottom:none; }
+  .bptab.on { background:var(--bg); color:var(--text); border-color:var(--line); }
+  #pinoutview { display:flex; gap:10px; padding:10px; flex:1; min-height:0; overflow:auto; }
+  #circuitview { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .cbar { display:flex; gap:4px; flex-wrap:wrap; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--panel2); }
+  .cbar button { padding:3px 8px; font-size:12px; }
+  .ctool { padding:4px 10px; font-size:12px; min-height:28px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+  .ctool select, .ctool button { padding:2px 6px; font-size:12px; }
+  .cwarn { color:#ff8080; font-weight:600; padding:0 10px; font-size:12px; }
+  .cwarn:empty { display:none; }
+  .csvg { flex:1; min-height:0; width:100%; background:#0e1116; display:block; user-select:none; }
+  .csvg .term:hover .pad { stroke:#5aa9ff; stroke-width:2.5; cursor:crosshair; }
+  .csvg .part .body { cursor:move; }
+  #hsplit { height:6px; cursor:row-resize; background:var(--line); } #hsplit:hover { background:var(--accent); }
   .ptabs { display:flex; gap:4px; padding:6px 10px 0; border-bottom:1px solid var(--line); background:var(--panel2); flex-wrap:wrap; }
   .ptab { padding:5px 12px; border-radius:6px 6px 0 0; cursor:pointer; color:var(--dim); border:1px solid transparent; border-bottom:none; }
   .ptab.on { background:var(--panel); color:var(--text); border-color:var(--line); }
@@ -139,6 +155,9 @@
   <div id="split"></div>
   <section class="right">
     <div class="boardpanel">
+      <div class="bptabs"><div class="bptab on" data-v="circuit">🔌 Circuit (wire LEDs, buttons…)</div><div class="bptab" data-v="pinout">🧩 Chip pinout</div></div>
+      <div id="circuitview"></div>
+      <div id="pinoutview" style="display:none">
       <div id="chipwrap"><svg id="chip" viewBox="0 0 560 560" width="100%"></svg>
         <div class="legend"><span><i style="background:var(--hi)"></i>out HIGH</span><span><i style="background:var(--lo)"></i>out LOW</span>
           <span><i style="background:var(--in)"></i>input</span><span><i style="background:var(--af)"></i>alt. function</span>
@@ -153,8 +172,10 @@
         </div>
         <div class="lamps" id="lamps"></div>
       </div>
+      </div>
       <div id="stuck"></div>
     </div>
+    <div id="hsplit" title="Drag to resize"></div>
     <div class="ptabs" id="ptabs"></div>
     <div class="pbody" id="pbody"></div>
   </section>
@@ -162,6 +183,7 @@
 </div>
 <div id="tip"></div>
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<script src="/circuit.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -594,7 +616,7 @@ async function poll() {
     $("brestart").disabled = !(S.ready || S.status === "stopped" || (S.status === "error" && S.build && S.build.ok));
     $("bstop").disabled = !active;
     if (document.activeElement !== $("speed")) $("speed").value = String(S.speed);
-    renderBoard(); renderPtabs(); renderPanel();
+    renderBoard(); renderPtabs(); renderPanel(); Circuit.setState(S, AN);
     const sig = JSON.stringify([S.build && S.build.diags, S.warnings, S.stuck]);
     if (sig !== lastSig) { lastSig = sig; renderProblems(); render(); }
   } catch (e) { $("status").className = "pill error"; $("status").textContent = "simulator not running"; $("msgbar").textContent = "Lost connection to the simulator program - start it again with START SIMULATOR.bat"; }
@@ -669,12 +691,29 @@ $("split").onmousedown = e => { e.preventDefault(); const mv = ev => { const w =
 window.addEventListener("resize", () => panelBuilt === "signals" && drawLA());
 window.addEventListener("beforeunload", () => { if (dirty) navigator.sendBeacon && save(); });
 
+// ======================= circuit view =======================
+let bview = localStorage.getItem("bview") || "circuit";
+function showBView(v) {
+  bview = v; localStorage.setItem("bview", v);
+  document.querySelectorAll(".bptab").forEach(t => t.classList.toggle("on", t.dataset.v === v));
+  $("circuitview").style.display = v === "circuit" ? "flex" : "none"; $("pinoutview").style.display = v === "pinout" ? "flex" : "none";
+  if (v === "circuit") setTimeout(() => Circuit.fit(), 20);
+}
+document.querySelectorAll(".bptab").forEach(t => t.onclick = () => showBView(t.dataset.v));
+$("hsplit").onmousedown = e => { e.preventDefault(); const bp = document.querySelector(".boardpanel"), top = bp.getBoundingClientRect().top;
+  const mv = ev => { const h = Math.min(Math.max(ev.clientY - top, 180), innerHeight - 160); document.documentElement.style.setProperty("--bph", h + "px"); };
+  const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); localStorage.setItem("bph", getComputedStyle(document.documentElement).getPropertyValue("--bph")); if (panelBuilt === "signals") drawLA(); };
+  addEventListener("mousemove", mv); addEventListener("mouseup", up); };
+if (localStorage.getItem("bph")) document.documentElement.style.setProperty("--bph", localStorage.getItem("bph"));
+Circuit.init($("circuitview"), {post, save: c => { W.circuit = c; post("/api/save", {circuit: c}); }});
+
 // ======================= start =======================
 (async () => {
   buildChip();
   W = await (await fetch("/api/workspace")).json();
   W.labels = W.labels || {}; W.active = W.files[W.active] !== undefined ? W.active : Object.keys(W.files)[0];
-  code.value = W.files[W.active]; renderTabs(); render(); renderPtabs(); renderPanel(true); analyzeNow(); poll();
+  code.value = W.files[W.active]; renderTabs(); render(); renderPtabs(); renderPanel(true); analyzeNow();
+  Circuit.load(W.circuit); showBView(bview); poll();
 })();
 </script>
 </body>

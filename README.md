@@ -25,6 +25,15 @@ The **⚙ Setup** button shows whether everything was found.
 5. Tabs: **Signals** (logic analyzer) · **Timers & clocks** (calculated *and* live periods) · **FreeRTOS** (which task runs) ·
    **Console** (printf / UART) · **Code check** (what your code configures) · **Generated files**.
 
+### Circuit editor (like Wokwi)
+The **🔌 Circuit** view shows the real Blackpill with its header pins. Add parts with **＋ LED / RGB LED / Push button /
+Switch / Resistor / 7-segment / Buzzer**, then click a leg and a pin to connect a wire. Everything reacts live:
+* LED: anode **A** → pin, cathode **K** → GND lights on HIGH (or A → 3V3, K → pin lights on LOW). PWM = brightness.
+* Button/switch between a pin and **GND** (use `GPIO_PULLUP`) or **3V3** (use `GPIO_PULLDOWN`) drives the input.
+* A pin that outputs HIGH wired straight to GND is shown as a **short circuit**.
+* **⚡ Auto-wire from code** puts an LED on every output pin and a button on every input pin of your MX_GPIO_Init.
+* Drag parts to move, select + `Del` deletes, `R` rotates, mouse wheel zooms. ⤓ / ⤒ save and load `circuit.json`.
+
 Only main.c is needed: the simulator writes what CubeMX would have generated next to it (main.h, stm32f4xx_it.c,
 stm32f4xx_hal_msp.c, the TIM time base, FreeRTOSConfig.h). PWM/UART pins use CubeMX's default pins
 (listed under *Code check → Filled in automatically*). If your code uses pin labels like `LED_Pin`, pick their pins in *Code check*.

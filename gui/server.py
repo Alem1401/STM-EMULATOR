@@ -545,6 +545,14 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif p in ("/circuit.js",):
+            b = open(os.path.join(GUI_DIR, p[1:]), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
         elif p.startswith("/api/state"):
             m = re.search(r"since=(\d+)", p)
             self._json(S.state(int(m.group(1)) if m else 0))
@@ -576,7 +584,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/run":
             S.run(body.get("files", {}), body.get("labels", {}))
         elif p == "/api/save":
-            S.ws.update({k: body[k] for k in ("files", "labels", "active") if k in body}); save_workspace(S.ws)
+            S.ws.update({k: body[k] for k in ("files", "labels", "active", "circuit") if k in body}); save_workspace(S.ws)
         elif p == "/api/pause":
             S.running = False
         elif p == "/api/resume":
