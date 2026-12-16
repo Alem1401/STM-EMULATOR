@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STM32 Simulator · STM32F401CCU6</title>
+<style>
+  :root { --bg:#0d0f13; --panel:#151920; --panel2:#11141a; --line:#262c37; --text:#e4e7ee; --dim:#8b95a7; --accent:#5aa9ff;
+          --hi:#ffd54a; --lo:#3a4150; --in:#52d0a0; --af:#c58bff; --warn:#ffb648; --err:#ff6b6b; --ok:#6be39b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.45 "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  button, select { background:#222836; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); } button:disabled { opacity:.45; cursor:default; }
+  button.run { background:#1c6b3c; border-color:#2a8a50; font-weight:600; padding:5px 16px; }
+  button.run:hover { background:#21804a; }
+  input[type=text] { background:#0b0d11; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  .mut { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--err); } .wrn { color:var(--warn); }
+  /* layout */
+  #app { display:grid; grid-template-rows:auto auto 1fr; height:100vh; }
+  header { display:flex; gap:8px; align-items:center; padding:7px 12px; background:#10131a; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .brand { font-weight:700; font-size:15px; margin-right:4px; white-space:nowrap; }
+  .chip { background:#1b2433; color:#9cc8ff; border-radius:12px; padding:2px 9px; font-size:12px; white-space:nowrap; }
+  .sep { width:1px; height:22px; background:var(--line); margin:0 4px; }
+  .grow { flex:1; }
+  .pill { padding:3px 10px; border-radius:20px; font-weight:600; font-size:12px; white-space:nowrap; }
+  .pill.running { background:#173d2a; color:#6be39b; } .pill.paused { background:#3a3417; color:#ffd54a; }
+  .pill.error { background:#3d1717; color:#ff8080; } .pill.starting, .pill.building { background:#1d2a3d; color:#8cc3ff; }
+  .pill.idle, .pill.stopped { background:#22262e; color:#aab; }
+  #clock { font-family:Consolas, monospace; font-size:15px; color:var(--accent); min-width:90px; text-align:right; }
+  #msgbar { padding:4px 14px; color:var(--dim); font-size:12px; border-bottom:1px solid var(--line); min-height:24px; }
+  main { display:grid; grid-template-columns: minmax(420px, 44%) 6px 1fr; min-height:0; }
+  #split { cursor:col-resize; background:var(--line); } #split:hover { background:var(--accent); }
+  .left, .right { display:flex; flex-direction:column; min-height:0; min-width:0; }
+  /* editor */
+  .tabs { display:flex; gap:2px; align-items:flex-end; padding:6px 8px 0; background:var(--panel2); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .tab { padding:5px 10px; border:1px solid var(--line); border-bottom:none; border-radius:6px 6px 0 0; background:#181c24; cursor:pointer; color:var(--dim); display:flex; gap:6px; align-items:center; }
+  .tab.on { background:var(--panel); color:var(--text); border-color:#3a4252; }
+  .tab .x { opacity:.5; } .tab .x:hover { opacity:1; color:var(--err); }
+  .tab.add { border-style:dashed; }
+  .editor { flex:1; display:flex; min-height:0; background:var(--panel); position:relative; }
+  #drop { position:absolute; inset:0; background:#1d4f8acc; display:none; align-items:center; justify-content:center; font-size:20px; z-index:5; }
+  .gutter { width:52px; overflow:hidden; background:#12151b; color:#56607a; text-align:right; padding:8px 8px 8px 0; font:13px/19px Consolas, monospace; user-select:none; }
+  .gutter div { height:19px; } .gutter .e { color:#fff; background:#a33; border-radius:3px; } .gutter .w { color:#000; background:#c90; border-radius:3px; }
+  .codewrap { position:relative; flex:1; min-width:0; }
+  #hl, #code { position:absolute; inset:0; margin:0; padding:8px 10px; font:13px/19px Consolas, "Cascadia Mono", monospace; white-space:pre; overflow:auto; tab-size:4; border:0; }
+  #hl { pointer-events:none; color:#d4d8e0; }
+  #hl .l { height:19px; } #hl .l.e { background:#5a1d1d88; } #hl .l.w { background:#5a4a1d55; } #hl .l.flash { background:#2d5a8a99; }
+  #code { background:transparent; color:transparent; caret-color:#fff; resize:none; outline:none; }
+  #code::selection { background:#2f5a8f99; color:transparent; }
+  .t-c { color:#6b8f5f; font-style:italic; } .t-s { color:#e6a271; } .t-p { color:#c792ea; } .t-n { color:#f78c6c; } .t-k { color:#5fb3ff; }
+  .t-h { color:#ffd479; } .t-m { color:#8fd4c8; } .t-u { color:#4c5870; }
+  /* problems */
+  #problems { height:190px; overflow:auto; background:var(--panel2); border-top:1px solid var(--line); }
+  .ph { position:sticky; top:0; background:var(--panel2); padding:6px 10px; font-weight:600; color:var(--dim); border-bottom:1px solid var(--line); display:flex; gap:10px; }
+  .prob { padding:6px 10px 6px 34px; border-bottom:1px solid #1c2129; cursor:pointer; position:relative; }
+  .prob:hover { background:#1a1f28; }
+  .prob::before { position:absolute; left:10px; top:6px; }
+  .prob.error::before { content:"⛔"; } .prob.warn::before { content:"⚠️"; } .prob.info::before { content:"ℹ️"; } .prob.ok::before { content:"✅"; }
+  .prob .hint { color:var(--dim); margin-top:2px; } .prob code { background:#0b0d11; padding:1px 5px; border-radius:4px; color:#e6a271; }
+  .prob .where { color:var(--accent); font-family:Consolas, monospace; font-size:12px; margin-right:6px; }
+  /* right */
+  .boardpanel { display:flex; gap:10px; padding:10px; border-bottom:1px solid var(--line); min-height:0; position:relative; }
+  #chipwrap { flex:0 0 auto; width:min(46vh, 440px); }
+  .boardside { flex:1; min-width:0; overflow:auto; max-height:min(46vh, 440px); }
+  .board { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .bigled { display:flex; flex-direction:column; align-items:center; gap:3px; font-size:11px; color:var(--dim); text-align:center; }
+  .bulb { width:30px; height:30px; border-radius:50%; background:#20242c; border:2px solid #3a404c; }
+  .key { width:56px; height:56px; border-radius:9px; background:#cfd3da; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; box-shadow:0 3px 0 #8a8f98; }
+  .key div { width:30px; height:30px; border-radius:50%; background:#24272d; }
+  .key.down { transform:translateY(3px); box-shadow:none; } .key.down div { background:#ff9d2e; }
+  .lamps { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .lamp { width:84px; padding:5px 3px; border:1px solid var(--line); border-radius:8px; text-align:center; font-size:11px; color:var(--dim); }
+  .lamp .b { width:18px; height:18px; border-radius:50%; margin:0 auto 3px; background:#20242c; border:1px solid #3a404c; }
+  .lamp b { color:var(--text); font-size:12px; display:block; } .lamp.input { cursor:pointer; border-color:#245a47; }
+  .lamp.planned { border-style:dashed; opacity:.75; }
+  #stuck { position:absolute; left:10px; right:10px; bottom:10px; background:#2a1010f2; border:1px solid #8a2a2a; border-radius:10px; padding:10px 14px; display:none; z-index:4; }
+  #stuck b { color:#ff8b8b; }
+  .ptabs { display:flex; gap:4px; padding:6px 10px 0; border-bottom:1px solid var(--line); background:var(--panel2); flex-wrap:wrap; }
+  .ptab { padding:5px 12px; border-radius:6px 6px 0 0; cursor:pointer; color:var(--dim); border:1px solid transparent; border-bottom:none; }
+  .ptab.on { background:var(--panel); color:var(--text); border-color:var(--line); }
+  .ptab .cnt { background:#2c3444; border-radius:8px; padding:0 6px; margin-left:4px; font-size:11px; }
+  .pbody { flex:1; overflow:auto; padding:10px 12px; background:var(--panel); min-height:0; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { color:var(--dim); font-weight:500; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; margin-bottom:10px; }
+  .card { background:#10131a; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  .card b { display:block; font-family:Consolas, monospace; font-size:14px; color:var(--accent); }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin:12px 0 6px; }
+  h3:first-child { margin-top:0; }
+  #la { width:100%; display:block; background:#0b0d11; border-radius:6px; }
+  pre.out { background:#0b0d11; border-radius:6px; padding:8px; font:12px Consolas, monospace; white-space:pre-wrap; margin:0; min-height:120px; max-height:100%; overflow:auto; }
+  .row { display:flex; gap:6px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+  .legend { display:flex; gap:10px; flex-wrap:wrap; color:var(--dim); font-size:11px; margin-top:4px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:3px; vertical-align:-1px; }
+  #tip { position:fixed; pointer-events:none; background:#0b0d11; border:1px solid var(--line); border-radius:6px; padding:6px 9px; font-size:12px; display:none; z-index:20; max-width:300px; }
+  .menu { position:absolute; background:#151922; border:1px solid #3a4252; border-radius:8px; padding:4px; z-index:30; min-width:300px; max-height:70vh; overflow:auto; box-shadow:0 8px 30px #0008; }
+  .menu div { padding:6px 10px; border-radius:5px; cursor:pointer; } .menu div:hover { background:#22314a; }
+  .menu small { color:var(--dim); display:block; }
+  .modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:40; }
+  .modal .box { background:var(--panel); border:1px solid #3a4252; border-radius:12px; padding:18px 22px; width:min(720px, 92vw); max-height:86vh; overflow:auto; }
+  .modal h2 { margin:0 0 10px; font-size:17px; }
+  .modal li { margin:4px 0; }
+  kbd { background:#262c37; border:1px solid #3a4252; border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:11px; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:8px; background:#2c3444; }
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <span class="brand">⚡ STM32 Simulator</span><span class="chip">STM32F401CCU6 · Blackpill</span>
+  <span class="sep"></span>
+  <button class="run" id="brun" title="Build and run (Ctrl+Enter)">▶ Run</button>
+  <button id="bpause" disabled>⏸ Pause</button>
+  <button id="brestart" disabled title="Start the same program again from reset">⟲ Restart</button>
+  <button id="bstop" disabled>■ Stop</button>
+  <label class="mut">Speed <select id="speed">
+    <option value="0.05">0.05×</option><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+    <option value="1">1× real</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="0">max</option></select></label>
+  <span class="pill idle" id="status">idle</span>
+  <span id="clock">0.000 s</span>
+  <span class="grow"></span>
+  <button id="bpaste" title="Replace main.c with the text on your clipboard">📋 Paste main.c</button>
+  <button id="bopen">📂 Open ▾</button>
+  <button id="bex">📚 Examples ▾</button>
+  <button id="bsetup">⚙ Setup</button>
+  <button id="bhelp">❓ Help</button>
+</header>
+<div id="msgbar"></div>
+<main>
+  <section class="left">
+    <div class="tabs" id="ftabs"></div>
+    <div class="editor">
+      <div id="drop">Drop .c / .h files here</div>
+      <div class="gutter" id="gutter"></div>
+      <div class="codewrap"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
+    </div>
+    <div id="problems"><div class="ph"><span>Problems</span><span id="probsum" class="mut"></span></div><div id="plist"></div></div>
+  </section>
+  <div id="split"></div>
+  <section class="right">
+    <div class="boardpanel">
+      <div id="chipwrap"><svg id="chip" viewBox="0 0 560 560" width="100%"></svg>
+        <div class="legend"><span><i style="background:var(--hi)"></i>out HIGH</span><span><i style="background:var(--lo)"></i>out LOW</span>
+          <span><i style="background:var(--in)"></i>input</span><span><i style="background:var(--af)"></i>alt. function</span>
+          <span><i style="border:1px dashed #aaa"></i>from code (not running)</span></div></div>
+      <div class="boardside">
+        <div class="board">
+          <div class="bigled"><div class="bulb" style="background:#ff3b3b;box-shadow:0 0 10px 2px #ff3b3b88"></div>PWR</div>
+          <div class="bigled"><div class="bulb" id="pc13"></div>PC13 LED<br><span id="pc13t">off</span></div>
+          <div class="bigled"><div class="key" id="key" title="Hold = press KEY (PA0 to GND)"><div></div></div>KEY · PA0</div>
+          <div class="mut" style="flex:1;min-width:160px;font-size:12px">On-board LED PC13 lights when the pin is <b>LOW</b>. KEY pulls PA0 to GND (use a pull-up).
+            Click an <span style="color:var(--in)">input</span> lamp to switch it HIGH/LOW, right-click to release.</div>
+        </div>
+        <div class="lamps" id="lamps"></div>
+      </div>
+      <div id="stuck"></div>
+    </div>
+    <div class="ptabs" id="ptabs"></div>
+    <div class="pbody" id="pbody"></div>
+  </section>
+</main>
+</div>
+<div id="tip"></div>
+<div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const post = (u, b = {}) => fetch(u, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(b)}).then(r => r.json());
+const fmtHz = f => !f ? "0 Hz" : f >= 1e6 ? +(f/1e6).toFixed(3) + " MHz" : f >= 1e3 ? +(f/1e3).toFixed(3) + " kHz" : +f.toFixed(3) + " Hz";
+const fmtT = s => s >= 1 ? +s.toFixed(3) + " s" : s >= 1e-3 ? +(s*1e3).toFixed(3) + " ms" : +(s*1e6).toFixed(2) + " µs";
+
+// ======================= state =======================
+let W = {files:{}, labels:{}, active:"main.c"};   // workspace
+let AN = null;            // static analysis of the code in the editor
+let S = null;             // live state from the emulator
+let since = 0, gen = -1, ptab = "signals", dirty = false, lastBuildKey = "";
+
+// ======================= editor =======================
+const code = $("code"), hl = $("hl"), gut = $("gutter");
+const KW = /\b(void|int|char|float|double|unsigned|signed|static|const|volatile|struct|enum|union|typedef|return|if|else|for|while|do|switch|case|break|continue|default|sizeof|extern|inline|goto|bool|true|false|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|size_t)\b/y;
+const TOK = /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(^[ \t]*#[ \t]*\w+)|\b(0x[0-9a-fA-F]+[uUlL]*|\d+(?:\.\d+)?[uUlLfF]*)\b|\b([A-Za-z_]\w*)\b/gm;
+function highlight(src, marks) {
+  const toks = []; let last = 0, m;
+  TOK.lastIndex = 0;
+  while ((m = TOK.exec(src))) {
+    if (m.index > last) toks.push(["", src.slice(last, m.index)]);
+    let cls = "";
+    if (m[1]) cls = /USER CODE/.test(m[1]) ? "t-u" : "t-c";
+    else if (m[2]) cls = "t-s"; else if (m[3]) cls = "t-p"; else if (m[4]) cls = "t-n";
+    else if (m[5]) { const w = m[5]; KW.lastIndex = 0;
+      cls = /^(void|int|char|float|double|unsigned|signed|static|const|volatile|struct|enum|union|typedef|return|if|else|for|while|do|switch|case|break|continue|default|sizeof|extern|inline|goto|bool|true|false|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|size_t)$/.test(w) ? "t-k"
+          : /^(HAL_|__HAL_|os[A-Z]|x[A-Z]\w*(Task|Queue|Semaphore|Timer|Event)|v[A-Z]\w*(Task|Queue|Semaphore)|ulTask|pvPort|vPort|MX_|portYIELD)/.test(w) || /^(xTask|vTask|xQueue|xSemaphore|ulTask)/.test(w) ? "t-h"
+          : /^[A-Z][A-Z0-9_]{2,}$/.test(w) ? "t-m" : ""; }
+    toks.push([cls, m[0]]); last = TOK.lastIndex;
+  }
+  if (last < src.length) toks.push(["", src.slice(last)]);
+  const lines = [""];
+  for (const [cls, text] of toks) {
+    const parts = text.split("\n");
+    parts.forEach((p, i) => { if (i) lines.push(""); if (p) lines[lines.length-1] += cls ? `<span class="${cls}">${esc(p)}</span>` : esc(p); });
+  }
+  return lines.map((l, i) => `<div class="l ${marks[i+1] || ""}">${l || " "}</div>`).join("") + `<div class="l"> </div>`;
+}
+function marksFor(file) {
+  const mk = {};
+  for (const p of problems()) if (p.file === file && p.line) mk[p.line] = (mk[p.line] === "e" || p.sev === "error") ? "e" : "w";
+  return mk;
+}
+let hlTimer = 0;
+function render() {
+  const src = code.value, mk = marksFor(W.active);
+  hl.innerHTML = highlight(src, mk);
+  const n = src.split("\n").length;
+  let g = ""; for (let i = 1; i <= n + 1; i++) g += `<div class="${mk[i] || ""}">${i <= n ? i : ""}</div>`;
+  gut.innerHTML = g; syncScroll();
+}
+function syncScroll() { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; gut.scrollTop = code.scrollTop; }
+code.addEventListener("scroll", syncScroll);
+code.addEventListener("input", () => { W.files[W.active] = code.value; dirty = true; clearTimeout(hlTimer); hlTimer = setTimeout(render, 25); scheduleAnalyze(); });
+code.addEventListener("keydown", e => {
+  if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
+  if (e.key === "Enter" && !e.ctrlKey) {  // keep indentation
+    const s = code.value, p = code.selectionStart, ls = s.lastIndexOf("\n", p - 1) + 1, ind = s.slice(ls).match(/^[ \t]*/)[0];
+    const extra = /\{\s*$/.test(s.slice(ls, p)) ? "  " : "";
+    e.preventDefault(); document.execCommand("insertText", false, "\n" + ind + extra);
+  }
+});
+function gotoLine(file, line) {
+  if (file && W.files[file] !== undefined && file !== W.active) switchFile(file);
+  if (!line) return;
+  const lines = code.value.split("\n"); let pos = 0;
+  for (let i = 0; i < line - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+  code.focus(); code.setSelectionRange(pos, pos + (lines[line-1] || "").length);
+  code.scrollTop = Math.max(0, (line - 8) * 19);
+  syncScroll();
+  const el = hl.children[line - 1]; if (el) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); }
+}
+
+// ======================= file tabs =======================
+function renderTabs() {
+  const names = Object.keys(W.files);
+  $("ftabs").innerHTML = names.map(n => `<div class="tab ${n === W.active ? "on" : ""}" data-f="${esc(n)}">📄 ${esc(n)}${names.length > 1 ? ` <span class="x" data-x="${esc(n)}">✕</span>` : ""}</div>`).join("")
+    + `<div class="tab add" id="addf" title="Add another file (e.g. stm32f4xx_it.c, main.h, freertos.c)">＋ file</div>`;
+  $("ftabs").querySelectorAll("[data-f]").forEach(t => t.onclick = e => { if (e.target.dataset.x) { removeFile(e.target.dataset.x); return; } switchFile(t.dataset.f); });
+  $("addf").onclick = () => { const n = prompt("File name (e.g. freertos.c, main.h, stm32f4xx_it.c):"); if (n && /^[\w.\-]+\.(c|h)$/.test(n)) { W.files[n] = W.files[n] || ""; switchFile(n); scheduleAnalyze(); } };
+}
+function switchFile(n) { W.files[W.active] = code.value; W.active = n; code.value = W.files[n] || ""; renderTabs(); render(); code.scrollTop = 0; }
+function removeFile(n) { if (!confirm(`Remove ${n} from the simulator? (your file on disk is not touched)`)) return; delete W.files[n]; if (W.active === n) W.active = Object.keys(W.files)[0]; code.value = W.files[W.active]; renderTabs(); render(); scheduleAnalyze(); }
+function setFiles(files, keepLabels) {
+  if (!files || !Object.keys(files).length) return;
+  if (!files["main.c"]) { const m = Object.keys(files).find(f => /main\.c$/i.test(f)); if (!m && Object.keys(files).length === 1 && /\.c$/.test(Object.keys(files)[0])) { files = {"main.c": Object.values(files)[0]}; } }
+  W.files = files; W.active = files["main.c"] !== undefined ? "main.c" : Object.keys(files)[0];
+  if (!keepLabels) W.labels = {};
+  code.value = W.files[W.active]; renderTabs(); render(); analyzeNow(); save();
+}
+function save() { W.files[W.active] = code.value; post("/api/save", {files:W.files, labels:W.labels, active:W.active}); dirty = false; }
+
+// drag & drop
+const ed = document.querySelector(".editor");
+ed.addEventListener("dragover", e => { e.preventDefault(); $("drop").style.display = "flex"; });
+ed.addEventListener("dragleave", e => { if (e.target === $("drop")) $("drop").style.display = "none"; });
+ed.addEventListener("drop", async e => {
+  e.preventDefault(); $("drop").style.display = "none";
+  const fs = [...e.dataTransfer.files].filter(f => /\.(c|h)$/i.test(f.name)); if (!fs.length) return;
+  const out = {}; for (const f of fs) out[f.name] = await f.text();
+  if (fs.length === 1 && /\.c$/i.test(fs[0].name)) { W.files["main.c"] = out[fs[0].name]; switchFile("main.c"); code.value = W.files["main.c"]; render(); analyzeNow(); save(); }
+  else setFiles(Object.assign({}, W.files, out), true);
+});
+
+// ======================= analysis (live, while typing) =======================
+let anTimer = 0;
+function scheduleAnalyze() { clearTimeout(anTimer); anTimer = setTimeout(analyzeNow, 600); }
+async function analyzeNow() {
+  W.files[W.active] = code.value;
+  const r = await post("/api/analyze", {files:W.files, labels:W.labels});
+  if (r.error) return;
+  AN = r; W.labels = r.labels || W.labels;
+  renderProblems(); render(); if (!S || !S.ready) renderBoard(); if (["check", "gen"].includes(ptab)) renderPanel();
+  if (dirty) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 1500); }
+}
+let saveTimer = 0;
+
+// ======================= problems list =======================
+function problems() {
+  const out = [];
+  const mainName = (AN && AN.analysis.main) || "main.c";
+  const b = S && S.build;
+  const buildFresh = b && lastBuildKey === JSON.stringify(W.files);
+  if (buildFresh) for (const d of b.diags) out.push({sev: d.sev === "error" ? "error" : "warn", file: d.file, line: d.line, msg: d.msg, hint: d.hint, code: d.code, src: "compiler"});
+  if (AN) for (const i of AN.analysis.issues) out.push({sev: i.sev, file: mainName, line: i.line, msg: i.msg, hint: i.hint, src: "check"});
+  if (S && S.stuck) { const w = S.stuck.where; out.unshift({sev:"error", file: w && w.file, line: w && w.line, msg: stuckText(S.stuck), hint: "", src:"run"}); }
+  if (S && S.warnings) for (const w of S.warnings) out.push({sev: w.sev, msg: w.msg, hint: w.hint, src: "run"});
+  if (AN) for (const n of AN.notes) out.push({sev: "info", msg: n, src: "gen"});
+  // de-duplicate same line+msg
+  const seen = new Set();
+  const rank = p => p.src === "run" && p.sev === "error" ? 0 : p.sev === "error" ? 1 : p.sev === "warn" ? 2 : 3;
+  return out.filter(p => { const k = p.file + p.line + p.msg; if (seen.has(k)) return false; seen.add(k); return true; })
+            .sort((a, b) => rank(a) - rank(b) || (a.file === b.file ? (a.line || 1e9) - (b.line || 1e9) : 0));
+}
+function renderProblems() {
+  const ps = problems();
+  const ne = ps.filter(p => p.sev === "error").length, nw = ps.filter(p => p.sev === "warn").length;
+  $("probsum").innerHTML = `${ne ? `<span class="bad">${ne} error${ne>1?"s":""}</span>` : `<span class="ok">no errors</span>`} · ${nw} warning${nw!==1?"s":""}`;
+  const list = ps.length ? ps : [{sev:"ok", msg:"No problems found in the code. Press ▶ Run (Ctrl+Enter)."}];
+  $("plist").innerHTML = list.map((p, i) => `<div class="prob ${p.sev}" data-i="${i}">
+      ${p.line ? `<span class="where">${esc(p.file || "")}:${p.line}</span>` : ""}${esc(p.msg).replace(/`([^`]+)`/g, "<code>$1</code>")}
+      ${p.code ? `<div class="hint"><code>${esc(p.code)}</code></div>` : ""}
+      ${p.hint ? `<div class="hint">💡 ${esc(p.hint)}</div>` : ""}</div>`).join("");
+  $("plist").querySelectorAll(".prob").forEach(el => el.onclick = () => { const p = list[+el.dataset.i]; if (p.line) gotoLine(p.file, p.line); });
+}
+function stuckText(st) {
+  let s = `Program stopped: ${st.why}`;
+  if (st.msg) s += ` — ${st.msg}`;
+  if (st.func === "Error_Handler" && st.where) s += ` (Error_Handler() was called from ${st.where.func}() at ${st.where.file}:${st.where.line})`;
+  else if (st.where && st.where.line) s += ` (at ${st.where.func}(), ${st.where.file}:${st.where.line})`;
+  return s;
+}
+
+// ======================= chip / board =======================
+const LEFT = ["VBAT","PC13","PC14","PC15","PH0","PH1","NRST","VSSA","VDDA","PA0","PA1","PA2"];
+const BOTTOM = ["PA3","PA4","PA5","PA6","PA7","PB0","PB1","PB2","PB10","VCAP1","VSS","VDD"];
+const RIGHT = ["PB12","PB13","PB14","PB15","PA8","PA9","PA10","PA11","PA12","PA13","VSS","VDD"];
+const TOP = ["PA14","PA15","PB3","PB4","PB5","PB6","PB7","BOOT0","PB8","PB9","VSS","VDD"];
+const C0 = 150, C1 = 410, PITCH = (C1 - C0) / 12, PL = 22, PW = 14, pinEls = {};
+function buildChip() {
+  let h = `<rect x="${C0}" y="${C0}" width="${C1-C0}" height="${C1-C0}" rx="6" fill="#30343c" stroke="#555"/><circle cx="${C0+16}" cy="${C0+16}" r="5" fill="#222"/>
+    <text x="280" y="270" fill="#cfd3da" font-size="24" font-weight="700" text-anchor="middle">STM32F401CCUx</text>
+    <text x="280" y="296" fill="#9aa3b2" font-size="15" font-style="italic" text-anchor="middle">UFQFPN48</text>`;
+  const place = (name, side, i) => {
+    let x, y, w, hh, tx, ty, anchor, rot = 0; const off = C0 + PITCH * i + (PITCH - PW) / 2;
+    if (side === "L") { x = C0 - PL; y = off; w = PL; hh = PW; tx = C0 - PL - 6; ty = y + PW/2; anchor = "end"; }
+    if (side === "B") { x = off; y = C1; w = PW; hh = PL; tx = x + PW/2; ty = C1 + PL + 6; anchor = "end"; rot = -90; }
+    if (side === "R") { x = C1; y = C1 - PITCH * (i + 1) + (PITCH - PW) / 2; w = PL; hh = PW; tx = C1 + PL + 6; ty = y + PW/2; anchor = "start"; }
+    if (side === "T") { x = C1 - PITCH * (i + 1) + (PITCH - PW) / 2; y = C0 - PL; w = PW; hh = PL; tx = x + PW/2; ty = C0 - PL - 6; anchor = "start"; rot = -90; }
+    const id = /^P[A-H]\d+$/.test(name) ? name.slice(1) : null;
+    const lx = side === "L" ? x + 2 : side === "R" ? x + 4 : x + PW/2, ly = y + hh/2;
+    h += `<g class="pin" ${id ? `data-pin="${id}"` : ""}><rect class="pr" x="${x}" y="${y}" width="${w}" height="${hh}" rx="2" fill="${id ? "#2b303a" : /NRST|BOOT0/.test(name) ? "#6b6b2a" : "#3c3a30"}" stroke="#555"/>
+      <text x="${lx}" y="${ly}" fill="#cfd3da" font-size="8.5" text-anchor="${side === "L" || side === "R" ? "start" : "middle"}" dominant-baseline="middle" ${side === "B" || side === "T" ? `transform="rotate(-90 ${lx} ${ly})"` : ""}>${name}</text>
+      <text class="fn" x="${tx}" y="${ty}" fill="#8f99aa" font-size="11" text-anchor="${anchor}" dominant-baseline="middle" ${rot ? `transform="rotate(${rot} ${tx} ${ty})"` : ""}></text></g>`;
+  };
+  LEFT.forEach((n, i) => place(n, "L", i)); BOTTOM.forEach((n, i) => place(n, "B", i)); RIGHT.forEach((n, i) => place(n, "R", i)); TOP.forEach((n, i) => place(n, "T", i));
+  $("chip").innerHTML = h;
+  $("chip").querySelectorAll("[data-pin]").forEach(g => {
+    pinEls[g.dataset.pin] = {g, r: g.querySelector(".pr"), fn: g.querySelector(".fn")};
+    g.onclick = () => clickPin(g.dataset.pin);
+    g.oncontextmenu = e => { e.preventDefault(); post("/api/input", {pin:g.dataset.pin, level:null}); };
+    g.onmousemove = e => showTip(e, g.dataset.pin); g.onmouseleave = () => $("tip").style.display = "none";
+  });
+}
+const live = () => S && S.ready && S.pins && Object.keys(S.pins).length;
+function clickPin(k) { const p = live() && S.pins[k]; if (p && p.mode === "input") post("/api/input", {pin:k, level: p.level ? 0 : 1}); }
+function isPwm(p) { return p.mode !== "input" && p.toggles >= 3 && p.duty > 0.01 && p.duty < 0.99; }
+function isDefault(k, p) {
+  if (k === "A13" || k === "A14") return false;
+  if ((k === "A15" || k === "B3" || k === "B4") && p.mode === "alternate" && p.af === 0) return true;
+  return p.mode === "input" && p.pull === "none" && p.override == null && k !== "A0";
+}
+function labelOf(k) { if (!AN) return null; for (const [l, p] of Object.entries(AN.labels || {})) if (p === "P" + k) return l; return null; }
+function pinLabel(k, p) {
+  const lab = labelOf(k);
+  let s = p.mode === "output" ? "GPIO_Output" : p.mode === "input" ? "GPIO_Input" + (p.pull === "up" ? "↑" : p.pull === "down" ? "↓" : "")
+        : p.mode === "alternate" ? (p.afname || "AF" + p.af) : p.mode === "analog" ? "Analog" : p.mode.startsWith("interrupt") ? "GPIO_EXTI" : p.mode;
+  return lab ? `${s} [${lab}]` : s;
+}
+function showTip(e, k) {
+  const p = live() ? S.pins[k] : AN && AN.analysis.pins[k]; if (!p) return;
+  const t = $("tip"); t.style.display = "block"; t.style.left = (e.clientX + 14) + "px"; t.style.top = (e.clientY + 10) + "px";
+  if (!live()) { t.innerHTML = `<b>P${k}</b> ${esc(labelOf(k) || "")}<br>from code: ${esc(p.mode)}, pull ${esc(p.pull)}<br><span class="mut">line ${p.line} · press Run to see it live</span>`; return; }
+  let s = `<b>P${k}</b> ${esc(labelOf(k) || "")} — ${p.mode}${p.mode === "alternate" ? " AF" + p.af + (p.afname ? " (" + p.afname + ")" : "") : ""}<br>level: <b>${p.level ? "HIGH" : "LOW"}</b> · pull: ${p.pull}`;
+  if (isPwm(p)) s += `<br>PWM duty ≈ ${(p.duty*100).toFixed(1)}% · f ≈ ${fmtHz(pinFreq(k))}`;
+  if (p.mode === "input") s += `<br><span class="mut">click: toggle · right-click: release</span>`;
+  t.innerHTML = s;
+}
+function mix(d) { const a = [58,65,80], b = [255,213,74]; return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*d)).join(",")})`; }
+const lampEls = {};
+function updateLamps(list) {
+  const box = $("lamps"), keep = new Set(list.map(l => l.k));
+  for (const k in lampEls) if (!keep.has(k)) { lampEls[k].el.remove(); delete lampEls[k]; }
+  list.forEach((l, i) => {
+    let e = lampEls[l.k];
+    if (!e) { const el = document.createElement("div"); el.innerHTML = `<div class="b"></div><div class="t"></div>`;
+      el.onclick = () => clickPin(l.k); el.oncontextmenu = ev => { ev.preventDefault(); post("/api/input", {pin:l.k, level:null}); };
+      e = lampEls[l.k] = {el, b: el.firstChild, t: el.lastChild}; }
+    if (box.children[i] !== e.el) box.insertBefore(e.el, box.children[i] || null);
+    if (e.el.className !== l.cls) e.el.className = l.cls;
+    if (e.b.getAttribute("style") !== l.style) e.b.setAttribute("style", l.style);
+    if (e.t.innerHTML !== l.html) e.t.innerHTML = l.html;
+  });
+}
+const sortPins = ks => ks.sort((a, b) => a[0] === b[0] ? +a.slice(1) - +b.slice(1) : a.localeCompare(b));
+function renderBoard() {
+  const lamps = [];
+  for (const k in pinEls) { pinEls[k].r.setAttribute("fill", "#2b303a"); pinEls[k].r.removeAttribute("stroke-dasharray"); pinEls[k].r.setAttribute("stroke", "#555"); pinEls[k].fn.textContent = ""; }
+  if (live()) {
+    for (const k of sortPins(Object.keys(S.pins))) {
+      const p = S.pins[k], el = pinEls[k], def = isDefault(k, p);
+      let fill = "#2b303a";
+      if (p.mode === "output") fill = isPwm(p) ? mix(p.duty) : p.level ? "var(--hi)" : "var(--lo)";
+      else if (def) fill = "#2b303a";
+      else if (p.mode === "alternate") fill = (k === "A13" || k === "A14") ? "#3b6b3b" : "var(--af)";
+      else if (p.mode === "analog") fill = "#4a4a6a";
+      else fill = p.level ? "var(--in)" : "#1f5a45";
+      if (el) { el.r.setAttribute("fill", fill); el.g.style.cursor = p.mode === "input" ? "pointer" : "default";
+        el.fn.textContent = def ? "" : k === "A13" ? "SYS_JTMS-SWDIO" : k === "A14" ? "SYS_JTCK-SWCLK" : pinLabel(k, p);
+        el.fn.setAttribute("fill", p.mode === "output" ? (p.level ? "#ffd54a" : "#cfd3da") : p.mode === "alternate" ? "#c58bff" : "#52d0a0"); }
+      if (!def && k !== "A13" && k !== "A14") {
+        const pwm = isPwm(p), lit = p.mode === "input" ? p.level : pwm ? 1 : p.level;
+        const color = p.mode === "input" ? "#52d0a0" : p.mode === "alternate" ? "#c58bff" : "#ffd54a";
+        const sub = p.mode === "input" ? (p.level ? "HIGH" : "LOW") + (p.override != null ? " (set)" : "") : pwm ? `${(p.duty*100).toFixed(0)}% · ${fmtHz(pinFreq(k))}` : p.level ? "HIGH" : "LOW";
+        lamps.push({k, cls: "lamp" + (p.mode === "input" ? " input" : ""), style: lit ? `background:${color};opacity:${pwm ? .3 + .7*p.duty : 1};box-shadow:0 0 ${pwm ? 4 + 10*p.duty : 12}px ${color}` : "",
+                    html: `<b>P${k}</b>${esc(pinLabel(k, p))}<br>${sub}`});
+      }
+    }
+    const pc = S.pins.C13, out = pc && pc.mode === "output", pwm = out && isPwm(pc), on = out && (pwm || pc.level === 0), amt = pwm ? 1 - pc.duty : 1;
+    const b = $("pc13"); b.style.background = on ? "#3d9bff" : "#20242c"; b.style.opacity = on ? .35 + .65*amt : 1; b.style.boxShadow = on ? `0 0 ${8+12*amt}px ${2+5*amt}px #3d9bff99` : "none";
+    $("pc13t").textContent = !out ? "off (not output)" : on ? (pwm ? `PWM ${(amt*100).toFixed(0)}%` : "ON") : "off";
+    if (!$("key").classList.contains("held")) $("key").classList.toggle("down", S.pins.A0 && S.pins.A0.override === 0);
+  } else if (AN) {   // not running: show what the code configures
+    for (const [k, p] of Object.entries(AN.analysis.pins)) {
+      const el = pinEls[k]; if (!el) continue;
+      const col = p.mode.startsWith("output") ? "#ffd54a" : p.mode.startsWith("alternate") ? "#c58bff" : "#52d0a0";
+      el.r.setAttribute("fill", "#23272f"); el.r.setAttribute("stroke", col); el.r.setAttribute("stroke-dasharray", "3 2");
+      const lab = labelOf(k);
+      el.fn.textContent = (p.mode.startsWith("output") ? "GPIO_Output" : p.mode.startsWith("input") ? "GPIO_Input" : p.mode.startsWith("interrupt") ? "GPIO_EXTI" : p.mode.startsWith("alternate") ? "AF" : p.mode) + (lab ? ` [${lab}]` : "");
+      el.fn.setAttribute("fill", col);
+      lamps.push({k, cls: "lamp planned", style: "", html: `<b>P${k}</b>${esc(p.mode)}${lab ? "<br>" + esc(lab) : ""}<br><span class="mut">line ${p.line}</span>`});
+    }
+    $("pc13").style.background = "#20242c"; $("pc13").style.boxShadow = "none"; $("pc13t").textContent = "not running";
+  }
+  updateLamps(lamps);
+  // stuck banner
+  const st = S && S.stuck;
+  $("stuck").style.display = st ? "block" : "none";
+  if (st) { const w = st.where; $("stuck").innerHTML = `<b>⛔ ${esc(stuckText(st))}</b>${w && w.line ? ` <button id="gostuck">Go to line ${w.line}</button>` : ""}`;
+    const g = $("gostuck"); if (g) g.onclick = () => gotoLine(w.file, w.line); }
+}
+// KEY button
+const keyEl = $("key");
+keyEl.addEventListener("mousedown", () => { keyEl.classList.add("down", "held"); post("/api/input", {pin:"A0", level:0}); });
+window.addEventListener("mouseup", () => { if (keyEl.classList.contains("held")) { keyEl.classList.remove("down", "held"); post("/api/input", {pin:"A0", level:null}); } });
+
+// ======================= bottom panels =======================
+const PTABS = [["signals", "📈 Signals"], ["timers", "⏱ Timers & clocks"], ["rtos", "🧵 FreeRTOS"], ["console", "💬 Console"], ["check", "🔎 Code check"], ["gen", "🧩 Generated files"], ["log", "📝 Log"]];
+function renderPtabs() {
+  const cnt = {console: S && (S.console || Object.values(S.uart || {}).join("")).length ? "•" : "", rtos: S && S.tasks && S.tasks.length ? S.tasks.length : ""};
+  const html = PTABS.map(([k, n]) => `<div class="ptab ${k === ptab ? "on" : ""}" data-k="${k}">${n}${cnt[k] ? `<span class="cnt">${cnt[k]}</span>` : ""}</div>`).join("");
+  if (html === renderPtabs.last) return;
+  renderPtabs.last = html;
+  $("ptabs").innerHTML = html;
+  $("ptabs").querySelectorAll(".ptab").forEach(t => t.onclick = () => { ptab = t.dataset.k; const P = $("pbody"); P._h = P._k = P._g = null; renderPtabs(); renderPanel(true); });
+}
+let genSel = null, panelBuilt = "";
+function renderPanel(force) {
+  const P = $("pbody");
+  if (ptab === "signals") {
+    if (panelBuilt !== "signals") { P.innerHTML = `<div class="row"><span class="mut">Window</span><select id="lawin"><option value="20">20 ms</option><option value="100">100 ms</option><option value="500">500 ms</option><option value="1000">1 s</option><option value="2000" selected>2 s</option><option value="5000">5 s</option><option value="10000">10 s</option></select><span class="mut">· emulated time · pins that the program uses</span></div><canvas id="la"></canvas>`; panelBuilt = "signals"; $("lawin").onchange = drawLA; }
+    drawLA(); return;
+  }
+  panelBuilt = ptab;
+  if (ptab === "timers") {
+    const c = S && S.ready ? S.clocks : AN ? {sysclk:AN.analysis.clocks.sysclk, hclk:AN.analysis.clocks.hclk, pclk1:AN.analysis.clocks.pclk1, pclk2:AN.analysis.clocks.pclk2, tim_apb1:AN.analysis.clocks.tim_apb1, tim_apb2:AN.analysis.clocks.tim_apb2} : null;
+    let h = `<h3>Clock tree ${S && S.ready ? "(live, from RCC registers)" : "(from your code)"}</h3>`;
+    if (c) h += `<div class="cards">${[["SYSCLK", c.sysclk], ["HCLK (CPU, SysTick)", c.hclk], ["APB1 PCLK1", c.pclk1], ["APB2 PCLK2", c.pclk2], ["APB1 timer clock", c.tim_apb1], ["APB2 timer clock", c.tim_apb2]].map(([n, v]) => `<div class="card"><span class="mut">${n}</span><b>${fmtHz(v)}</b></div>`).join("")}</div>`;
+    if (AN) h += `<div class="mut">Source: ${esc(AN.analysis.clocks.source)} · AHB /${AN.analysis.clocks.ahb_div} · APB1 /${AN.analysis.clocks.apb1_div} · APB2 /${AN.analysis.clocks.apb2_div}. Timer clock = PCLK × 2 when the APB divider is not 1.</div>`;
+    const tl = S && S.ready ? S.timers.filter(t => t.running || t.clock_on || t.chans.length) : [];
+    h += `<h3>Timers (live)</h3>`;
+    h += tl.length ? `<table><tr><th>timer</th><th>RCC</th><th>counter</th><th>PSC</th><th>ARR</th><th>CNT</th><th>tick</th><th>update every</th><th>interrupt</th><th>channels</th></tr>` + tl.map(t => `<tr><td><b>${t.name}</b>${t.timebase ? ' <span class="badge">HAL tick</span>' : ""}</td>
+        <td class="${t.clock_on ? "ok" : "bad"}">${t.clock_on ? "on" : "OFF"}</td><td class="${t.running ? "ok" : "mut"}">${t.running ? "running" : "stopped"}</td><td>${t.psc}</td><td>${t.arr}</td><td>${t.cnt}</td>
+        <td>${fmtHz(t.tick_hz)}</td><td>${t.update_hz ? fmtT(1 / t.update_hz) + ` <span class="mut">(${fmtHz(t.update_hz)})</span>` : "-"}</td>
+        <td>${t.uie ? (t.nvic ? '<span class="ok">on</span>' : '<span class="bad">NVIC off!</span>') : '<span class="mut">-</span>'}</td>
+        <td>${t.chans.map(ch => `CH${ch.ch} ${ch.mode}${ch.mode.startsWith("PWM") ? " " + ch.duty + "%" : ""} (CCR ${ch.ccr})`).join("<br>") || '<span class="mut">-</span>'}</td></tr>`).join("") + `</table>`
+      : `<div class="mut">${S && S.ready ? "No timer is running." : "Press Run to see the timers live."}</div>`;
+    if (AN && Object.keys(AN.analysis.timers).length) {
+      h += `<h3>Timers in your code (calculated)</h3><table><tr><th>handle</th><th>timer</th><th>Prescaler</th><th>Period</th><th>timer clock</th><th>period</th><th>started with</th></tr>` +
+        Object.values(AN.analysis.timers).map(t => `<tr><td>${t.handle}</td><td>TIM${t.instance ?? "?"}</td><td>${t.prescaler ?? "?"}</td><td>${t.period ?? "?"}</td><td>${t.clock ? fmtHz(t.clock) : "?"}</td>
+          <td>${t.period_s ? `<b>${fmtT(t.period_s)}</b> <span class="mut">= (${t.prescaler}+1)×(${t.period}+1) / ${fmtHz(t.clock)}</span>` : "?"}</td><td>${t.starts.map(s => s[0] + (s[1] ? " CH" + s[1] : "")).join(", ") || '<span class="wrn">never started</span>'}</td></tr>`).join("") + `</table>`;
+    }
+    if (h !== P._h) { P.innerHTML = h; P._h = h; } return;
+  }
+  if (ptab === "rtos") {
+    let h = "";
+    const rt = AN && AN.analysis.rtos;
+    if (!rt || !rt.api) { P.innerHTML = `<div class="mut">This program doesn't use FreeRTOS.</div>`; return; }
+    h += `<h3>Tasks (live)</h3>`;
+    const ts = S && S.ready ? S.tasks : [];
+    const tot = ts.reduce((a, t) => a + t.ticks, 0) || 1;
+    h += ts.length ? `<table><tr><th></th><th>task</th><th>priority</th><th>times switched in</th><th>CPU time</th><th>last ran at</th></tr>` + ts.map(t => `<tr><td>${t.running ? "▶" : ""}</td><td><b>${esc(t.name)}</b>${t.name === "IDLE" ? ' <span class="mut">(runs when nothing else can)</span>' : t.name === "Tmr Svc" ? ' <span class="mut">(software timers)</span>' : ""}</td><td>${t.prio}</td><td>${t.switches}</td><td>${(t.ticks / tot * 100).toFixed(1)}%</td><td>${(t.last / 1000).toFixed(3)} s</td></tr>`).join("") + `</table>`
+      : `<div class="mut">${S && S.ready ? "The scheduler hasn't started yet (osKernelStart)." : "Press Run to see the tasks live."}</div>`;
+    h += `<h3>Tasks in your code</h3><table><tr><th>name</th><th>function</th><th>priority</th><th>stack</th><th>line</th></tr>` + rt.tasks.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.func)}</td><td>${esc(t.priority ?? "")}</td><td>${t.stack_bytes ? t.stack_bytes + " B" : ""}</td><td><a href="#" data-l="${t.line}">${t.line}</a></td></tr>`).join("") + `</table>`;
+    if (rt.objects.length) h += `<h3>Semaphores / queues / timers</h3>` + rt.objects.map(o => `<div>${o.kind}: <b>${esc(o.name)}</b> <a href="#" data-l="${o.line}">line ${o.line}</a></div>`).join("");
+    if (h !== P._h) { P.innerHTML = h; P._h = h; P.querySelectorAll("[data-l]").forEach(a => a.onclick = e => { e.preventDefault(); gotoLine("main.c", +a.dataset.l); }); } return;
+  }
+  if (ptab === "console") {
+    if (panelBuilt === "console" && $("conout") && !force) { fillConsole(); return; }
+    P.innerHTML = `<pre class="out" id="conout"></pre><div class="row"><select id="uartsel"><option>usart2</option><option>usart1</option><option>usart6</option></select><input type="text" id="uartin" style="flex:1" placeholder="Type text + Enter to send it to the MCU's UART (HAL_UART_Receive...)"></div>
+      <div class="mut">printf() output and everything sent with HAL_UART_Transmit appears here.</div>`;
+    $("uartin").onkeydown = e => { if (e.key === "Enter") { post("/api/uart", {uart:$("uartsel").value, text:e.target.value + "\r\n"}); e.target.value = ""; } };
+    panelBuilt = "console"; fillConsole(); return;
+  }
+  if (ptab === "check") {
+    if (!AN) { P.innerHTML = `<div class="mut">Paste code to analyse it.</div>`; return; }
+    if (!force && document.activeElement && document.activeElement.tagName === "SELECT" && P.contains(document.activeElement)) return;
+    const a = AN.analysis; let h = `<h3>What your code configures</h3>`;
+    const key = JSON.stringify([a, AN.labels, AN.notes]); if (!force && key === P._k) return; P._k = key;
+    h += `<div class="cards"><div class="card"><span class="mut">clock</span><b>${fmtHz(a.clocks.sysclk)}</b><span class="mut">${esc(a.clocks.source)}</span></div>
+      <div class="card"><span class="mut">CPU (HCLK)</span><b>${fmtHz(a.clocks.hclk)}</b></div>
+      <div class="card"><span class="mut">FreeRTOS</span><b>${a.rtos.api ? a.rtos.api.replace("cmsis_", "CMSIS ") : "no"}</b><span class="mut">${a.rtos.tasks.length} task(s)</span></div>
+      <div class="card"><span class="mut">HAL time base</span><b>${a.timebase ? "TIM" + a.timebase : "SysTick"}</b></div></div>`;
+    const pk = sortPins(Object.keys(a.pins));
+    h += `<h3>Pins</h3>` + (pk.length ? `<table><tr><th>pin</th><th>label</th><th>mode</th><th>pull</th><th>line</th></tr>` + pk.map(k => { const p = a.pins[k]; return `<tr><td><b>P${k}</b></td><td>${esc(labelOf(k) || "")}</td><td>${esc(p.mode)}</td><td>${esc(p.pull)}</td><td><a href="#" data-l="${p.line}">${p.line}</a></td></tr>`; }).join("") + `</table>` : `<div class="mut">No HAL_GPIO_Init() found.</div>`);
+    if (a.labels_missing.length) {
+      const all = []; for (const port of "ABCH") for (let i = 0; i < 16; i++) if (port !== "H" || i < 2) all.push(`P${port}${i}`);
+      h += `<h3>Pin labels (normally defined in main.h)</h3><div class="mut">Your code uses CubeMX labels that are defined in main.h, which wasn't pasted. Pick the right pin for each (or paste main.h as a second file):</div>` +
+        a.labels_missing.map(l => `<div class="row"><b style="min-width:120px">${esc(l)}</b><select data-lab="${esc(l)}">${all.map(p => `<option ${AN.labels[l] === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>`).join("");
+    }
+    if (AN.notes.length) h += `<h3>Filled in automatically</h3>` + AN.notes.map(n => `<div>• ${esc(n)}</div>`).join("");
+    if (a.callbacks.length) h += `<h3>Interrupt callbacks you wrote</h3><div>${a.callbacks.map(c => `<code>${c}()</code>`).join(" ")}</div>`;
+    P.innerHTML = h;
+    P.querySelectorAll("[data-l]").forEach(x => x.onclick = e => { e.preventDefault(); gotoLine(a.main, +x.dataset.l); });
+    P.querySelectorAll("[data-lab]").forEach(s => s.onchange = () => { W.labels[s.dataset.lab] = s.value; analyzeNow(); save(); });
+    return;
+  }
+  if (ptab === "gen") {
+    if (!force && P._g === (AN && JSON.stringify(Object.keys(AN.generated || {})))) return; P._g = AN && JSON.stringify(Object.keys(AN.generated || {}));
+    const g = (AN && AN.generated) || {}; const names = Object.keys(g);
+    if (!genSel || !g[genSel]) genSel = names.find(n => n.endsWith("_msp.c")) || names[0];
+    P.innerHTML = `<div class="mut">You only pasted main.c - these files are what STM32CubeMX would have generated next to it. The simulator writes them for you (clocks for timers/UART, interrupt handlers, FreeRTOS settings). Read-only.</div>
+      <div class="row">${names.map(n => `<button data-g="${esc(n)}" ${n === genSel ? 'style="border-color:var(--accent)"' : ""}>${esc(n)}</button>`).join("")}</div>
+      <pre class="out" style="font-size:12px">${genSel ? highlight(g[genSel], {}).replace(/<div class="l ">/g, "<div>") : ""}</pre>`;
+    P.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { genSel = b.dataset.g; renderPanel(true); });
+    return;
+  }
+  if (ptab === "log") {
+    const h = `<h3>Emulator log</h3><pre class="out">${esc((S && S.log || []).join("\n") || "No messages.")}</pre>`;
+    if (h !== P._h) { P.innerHTML = h; P._h = h; }
+    return;
+  }
+}
+function fillConsole() {
+  const out = $("conout"); if (!out || !S) return;
+  const parts = []; if (S.console) parts.push(S.console);
+  for (const [u, t] of Object.entries(S.uart || {})) parts.push((S.console || Object.keys(S.uart).length > 1 ? `[${u}] ` : "") + t);
+  const txt = parts.join("\n") || "Nothing printed yet.";
+  if (out.textContent !== txt) { const end = out.scrollTop + out.clientHeight >= out.scrollHeight - 4; out.textContent = txt; if (end) out.scrollTop = out.scrollHeight; }
+}
+
+// ---- logic analyzer
+const edges = {}, lastLevel = {};
+function pinFreq(k) { const e = edges[k]; if (!e || e.length < 3) return 0; const n = Math.min(e.length - 1, 200), dt = e[e.length-1][0] - e[e.length-1-n][0]; return dt > 0 ? n / 2 / (dt / 1000) : 0; }
+function addEdges(list) {
+  for (const [, k, t, v] of list) (edges[k] = edges[k] || []).push([t, v]);
+  for (const k in edges) { const e = edges[k]; let i = 0; while (i < e.length - 1 && e[i + 1][0] < S.t - 11000) i++; if (i) { lastLevel[k] = e[i - 1] ? e[i - 1][1] : lastLevel[k]; e.splice(0, i); } if (e.length > 30000) e.splice(0, e.length - 30000); }
+}
+function drawLA() {
+  const cv = $("la"); if (!cv || !S || !S.pins) return;
+  const ctx = cv.getContext("2d"), win = +$("lawin").value, tNow = S.t, t0 = tNow - win;
+  let names = sortPins(Object.keys(S.pins).filter(k => k !== "A13" && k !== "A14" && (!isDefault(k, S.pins[k]) || (edges[k] && edges[k].length)) && S.pins[k].mode !== "analog"));
+  const rowH = 26, W_ = cv.parentElement.clientWidth - 2, H = Math.max(60, names.length * rowH + 22);
+  cv.width = W_ * devicePixelRatio; cv.height = H * devicePixelRatio; cv.style.width = W_ + "px"; cv.style.height = H + "px";
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); ctx.clearRect(0, 0, W_, H);
+  const L = 70, R = W_ - 8, X = t => L + (t - t0) / win * (R - L);
+  ctx.font = "11px Consolas, monospace"; ctx.textBaseline = "middle"; ctx.strokeStyle = "#1c2029";
+  for (let i = 0; i <= 10; i++) { const x = L + (R - L) * i / 10; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke(); }
+  ctx.fillStyle = "#6c7586"; ctx.fillText(`${(t0/1000).toFixed(3)} s`, L, H - 7); ctx.textAlign = "right"; ctx.fillText(`${(tNow/1000).toFixed(3)} s`, R, H - 7); ctx.textAlign = "left";
+  if (!names.length) { ctx.fillText(S.ready ? "No pin activity yet." : "Press ▶ Run to see the signals.", L + 10, 20); return; }
+  names.forEach((k, i) => {
+    const y0 = 6 + i * rowH, hi = y0 + 3, lo = y0 + rowH - 9, p = S.pins[k];
+    const col = p.mode === "input" ? "#52d0a0" : p.mode === "alternate" ? "#c58bff" : k === "C13" ? "#3d9bff" : "#ffd54a";
+    ctx.fillStyle = col; ctx.fillText("P" + k + (labelOf(k) ? " " + labelOf(k).slice(0, 5) : ""), 4, (hi + lo) / 2);
+    const e = edges[k] || [];
+    let v = lastLevel[k] != null ? lastLevel[k] : (e.length ? 1 - e[0][1] : p.level), j = 0;
+    while (j < e.length && e[j][0] <= t0) { v = e[j][1]; j++; }
+    ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(L, v ? hi : lo);
+    let lastX = -1, dense = 0;
+    for (; j < e.length && e[j][0] <= tNow; j++) { const x = X(e[j][0]); if (x - lastX < 0.7) { dense++; v = e[j][1]; continue; } ctx.lineTo(x, v ? hi : lo); ctx.lineTo(x, e[j][1] ? hi : lo); v = e[j][1]; lastX = x; }
+    if (!e.length || e[e.length-1][0] < t0) v = p.mode === "input" ? p.level : (e.length ? e[e.length-1][1] : p.level);
+    ctx.lineTo(R, v ? hi : lo); ctx.stroke(); ctx.lineWidth = 1;
+    if (dense > 50) { ctx.fillStyle = col + "33"; ctx.fillRect(L, hi, R - L, lo - hi); }
+  });
+}
+
+// ======================= polling =======================
+async function poll() {
+  try {
+    S = await (await fetch(`/api/state?since=${since}`)).json();
+    if (S.gen !== gen) { gen = S.gen; for (const k in edges) delete edges[k]; for (const k in lastLevel) delete lastLevel[k]; }
+    since = S.seq; addEdges(S.edges);
+    const st = S.status === "running" && !S.running ? "paused" : S.status;
+    $("status").className = "pill " + st; $("status").textContent = st === "running" && S.func ? `running · ${S.func}()` : st;
+    $("clock").textContent = (S.t / 1000).toFixed(3) + " s";
+    $("msgbar").textContent = S.message || (S.ready ? "Running. Change the code and press Run again to restart with the new code." : "");
+    const active = S.ready || S.status === "starting";
+    $("bpause").disabled = !S.ready; $("bpause").textContent = S.running ? "⏸ Pause" : "▶ Resume";
+    $("brestart").disabled = !(S.ready || S.status === "stopped" || (S.status === "error" && S.build && S.build.ok));
+    $("bstop").disabled = !active;
+    if (document.activeElement !== $("speed")) $("speed").value = String(S.speed);
+    renderBoard(); renderPtabs(); renderPanel();
+    const sig = JSON.stringify([S.build && S.build.diags, S.warnings, S.stuck]);
+    if (sig !== lastSig) { lastSig = sig; renderProblems(); render(); }
+  } catch (e) { $("status").className = "pill error"; $("status").textContent = "simulator not running"; $("msgbar").textContent = "Lost connection to the simulator program - start it again with START SIMULATOR.bat"; }
+  setTimeout(poll, 90);
+}
+let lastSig = "";
+
+// ======================= buttons =======================
+function run() {
+  W.files[W.active] = code.value; lastBuildKey = JSON.stringify(W.files);
+  for (const k in edges) delete edges[k];
+  post("/api/run", {files:W.files, labels:W.labels}); dirty = false;
+}
+$("brun").onclick = run;
+$("bpause").onclick = () => post(S && S.running ? "/api/pause" : "/api/resume");
+$("brestart").onclick = () => post("/api/restart");
+$("bstop").onclick = () => post("/api/stop");
+$("speed").onchange = e => post("/api/speed", {speed:+e.target.value});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); run(); }
+  if (e.ctrlKey && (e.key === "s" || e.key === "S")) { e.preventDefault(); save(); $("msgbar").textContent = "Saved."; }
+  if (e.key === "Escape") closeMenus();
+});
+$("bpaste").onclick = async () => {
+  try { const t = await navigator.clipboard.readText(); if (!t.trim()) return alert("The clipboard is empty - copy your main.c first (Ctrl+A, Ctrl+C in CubeIDE).");
+    W.files["main.c"] = t; if (W.active !== "main.c") switchFile("main.c"); code.value = t; render(); analyzeNow(); save();
+  } catch (e) { alert("Click into the code area, press Ctrl+A then Ctrl+V to paste."); }
+};
+function closeMenus() { document.querySelectorAll(".menu").forEach(m => m.remove()); }
+function menu(btn, items) {
+  closeMenus(); const m = document.createElement("div"); m.className = "menu";
+  const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.style.right = (innerWidth - r.right) + "px";
+  m.innerHTML = items.map((it, i) => `<div data-i="${i}">${it.html}</div>`).join(""); document.body.appendChild(m);
+  m.querySelectorAll("[data-i]").forEach(d => d.onclick = () => { closeMenus(); items[+d.dataset.i].go(); });
+  setTimeout(() => document.addEventListener("click", closeMenus, {once:true}), 0);
+}
+$("bopen").onclick = () => menu($("bopen"), [
+  {html:"📄 Open .c / .h file(s)…<small>e.g. Core/Src/main.c from your CubeIDE project</small>", go: async () => { const r = await post("/api/open", {kind:"file"}); if (r.files && Object.keys(r.files).length) { const fs = r.files; if (Object.keys(fs).length === 1) { W.files["main.c"] = Object.values(fs)[0]; switchFile("main.c"); code.value = W.files["main.c"]; render(); analyzeNow(); save(); } else setFiles(fs); } }},
+  {html:"📁 Open whole CubeIDE project…<small>loads Core/Src/*.c and Core/Inc/*.h (uses your own it.c, msp.c, main.h)</small>", go: async () => { const r = await post("/api/open", {kind:"project"}); if (r.files && Object.keys(r.files).length) setFiles(r.files); else if (r.name !== undefined && r.name) alert("No Core/Src/*.c found in that folder."); }},
+  {html:"🗒 New empty main.c", go: () => { if (confirm("Replace the code with an empty main.c?")) setFiles({"main.c": "/* paste your main.c here */\n"}); }},
+]);
+$("bex").onclick = async () => {
+  const ex = await (await fetch("/api/examples")).json();
+  menu($("bex"), ex.map(e => ({html: `${esc(e.title.split(" - ")[0])}<small>${esc(e.title.split(" - ").slice(1).join(" - ") || e.file)}</small>`,
+    go: async () => { const r = await (await fetch("/api/example?name=" + encodeURIComponent(e.file))).json(); setFiles({"main.c": r.text}); }})));
+};
+function modal(html) { $("mbox").innerHTML = html + `<div style="text-align:right;margin-top:14px"><button id="mclose">Close</button></div>`; $("modal").style.display = "flex"; $("mclose").onclick = () => $("modal").style.display = "none"; }
+$("modal").onclick = e => { if (e.target === $("modal")) $("modal").style.display = "none"; };
+$("bhelp").onclick = () => modal(`<h2>How to use the STM32 Simulator</h2>
+  <ol><li><b>Paste your main.c</b> from STM32CubeIDE (Core/Src/main.c) into the editor — or 📋 Paste, 📂 Open, or drag &amp; drop the file. Only main.c is needed: the rest of the CubeMX files are generated for you (see 🧩 Generated files).</li>
+  <li>Watch <b>Problems</b> under the code: mistakes are explained while you type. Click a problem to jump to the line.</li>
+  <li>Press <b>▶ Run</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>). The board on the right shows every pin live: yellow = HIGH, dark = LOW, purple = timer/UART pin.</li>
+  <li><b>Inputs:</b> hold the <b>KEY</b> button (PA0), or click any green input lamp/pin to switch it HIGH/LOW.</li>
+  <li>Tabs: <b>Signals</b> = logic analyzer · <b>Timers &amp; clocks</b> = computed and live timer periods · <b>FreeRTOS</b> = which task runs · <b>Console</b> = printf/UART.</li></ol>
+  <h3>Good to know</h3><ul>
+  <li>The chip is an <b>STM32F401CCU6</b> (Blackpill). On-board LED = <b>PC13, lights when LOW</b>. KEY = PA0 to GND (needs GPIO_PULLUP).</li>
+  <li>If the program crashes or calls Error_Handler(), a red box tells you where.</li>
+  <li><b>1× speed</b> = real time. Use 0.1× to watch fast things, or max to skip ahead.</li>
+  <li>Your code and pin labels are saved automatically (<kbd>Ctrl</kbd>+<kbd>S</kbd> also saves).</li>
+  <li>Not simulated: ADC values, I2C/SPI devices, DMA. Busy-wait loops <code>for(i=0;i&lt;100000;i++)</code> run at roughly the right speed; HAL_Delay/timers are exact.</li></ul>`);
+$("bsetup").onclick = async () => {
+  const s = await (await fetch("/api/setup")).json();
+  const row = (ok, name, val, fix) => `<tr><td>${ok ? "✅" : "❌"}</td><td><b>${name}</b></td><td>${ok ? esc(val) : fix}</td></tr>`;
+  modal(`<h2>Setup check</h2><table>${row(true, "Python", s.python)}
+    ${row(!!s.gcc, "ARM compiler", s.gcc, 'Install <b>STM32CubeIDE</b> (it contains the compiler) from st.com, or the <b>Arm GNU Toolchain</b> (arm-none-eabi) from developer.arm.com.')}
+    ${row(!!s.renode, "Renode emulator", s.renode, 'Install <b>Renode</b> for Windows (renode_*.msi) from github.com/renode/renode/releases, then restart the simulator.')}
+    ${row(s.vendor, "STM32 HAL + FreeRTOS", "bundled", "The vendor folder is missing - copy the whole STM32-Simulator folder again.")}</table>
+    <p class="mut">${s.ok ? "Everything is ready." : "Install the missing parts, then close and restart START SIMULATOR.bat."}</p>`);
+};
+// split drag
+$("split").onmousedown = e => { e.preventDefault(); const mv = ev => { const w = Math.min(Math.max(ev.clientX, 380), innerWidth - 480); document.querySelector("main").style.gridTemplateColumns = `${w}px 6px 1fr`; }; const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); drawLA(); }; addEventListener("mousemove", mv); addEventListener("mouseup", up); };
+window.addEventListener("resize", () => panelBuilt === "signals" && drawLA());
+window.addEventListener("beforeunload", () => { if (dirty) navigator.sendBeacon && save(); });
+
+// ======================= start =======================
+(async () => {
+  buildChip();
+  W = await (await fetch("/api/workspace")).json();
+  W.labels = W.labels || {}; W.active = W.files[W.active] !== undefined ? W.active : Object.keys(W.files)[0];
+  code.value = W.files[W.active]; renderTabs(); render(); renderPtabs(); renderPanel(true); analyzeNow(); poll();
+})();
+</script>
+</body>
+</html>

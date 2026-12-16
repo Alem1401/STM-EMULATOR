@@ -1,0 +1,18 @@
+// Bluepill: STM32F103C8T6, on-board LED on PC13 (active LOW: pin=0 -> LED on)
+using "platforms/cpus/stm32f103.repl"
+
+// RCC with read-back + ready flags (lets HAL clock setup pass, lets us check GPIO clock enables)
+rcc: Python.PythonPeripheral @ sysbus 0x40021000
+    size: 0x400
+    initable: true
+    filename: "rcc_f1.py"
+
+// FLASH interface registers (HAL reads back FLASH_ACR latency)
+flashIf: Memory.MappedMemory @ sysbus 0x40022000
+    size: 0x400
+
+UserLED: Miscellaneous.LED @ gpioPortC
+    invert: true
+
+gpioPortC:
+    13 -> UserLED@0

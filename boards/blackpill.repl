@@ -1,0 +1,32 @@
+// Blackpill: STM32F401CCU6 (25 MHz HSE crystal), modelled with Renode STM32F4 platform
+// On-board LED on PC13 (active LOW), user KEY button on PA0 (active LOW, needs pull-up)
+using "platforms/cpus/stm32f4.repl"
+
+UserLED: Miscellaneous.LED @ gpioPortC
+    invert: true
+
+gpioPortC:
+    13 -> UserLED@0
+
+UserButton: Miscellaneous.Button @ gpioPortA
+    invert: true
+    -> gpioPortA@0
+
+// Timers start at the reset clock (HSI 16 MHz, APB /1) instead of Renode's 10 MHz default;
+// clocksync.py re-tunes them whenever the code changes RCC.
+timer1:
+    frequency: 16000000
+timer2:
+    frequency: 16000000
+timer3:
+    frequency: 16000000
+timer4:
+    frequency: 16000000
+timer5:
+    frequency: 16000000
+timer9:
+    frequency: 16000000
+timer10:
+    frequency: 16000000
+timer11:
+    frequency: 16000000

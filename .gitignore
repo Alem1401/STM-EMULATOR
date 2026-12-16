@@ -1,0 +1,11 @@
+# build output and caches (everyone builds their own on the first Run)
+build/
+__pycache__/
+*.pyc
+
+# personal editor content / settings of the simulator window
+gui/workspace.json
+gui/settings.json
+
+# test repros from development
+examples/_bugs/
