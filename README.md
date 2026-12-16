@@ -13,7 +13,8 @@ FreeRTOS tasks and UART on a virtual Blackpill. Built on the Renode emulator, so
 HAL drivers, CMSIS and FreeRTOS are already inside the `vendor` folder.
 
 ## 2. Start
-Double-click **START SIMULATOR.bat**. A window opens. (The first Run compiles the HAL library once, ~20 s.)
+If you downloaded the ZIP (*Code → Download ZIP*), **extract it first** (right-click → *Extract All…*, or WinRAR
+*Extract to…*) — starting the .bat from inside the ZIP does not work. Then double-click **START SIMULATOR.bat**. A window opens. (The first Run compiles the HAL library once, ~20 s.)
 The **⚙ Setup** button shows whether everything was found.
 
 ## 3. Use
