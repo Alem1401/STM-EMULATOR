@@ -1,0 +1,65 @@
+{
+  "description": "FreeRTOS (CMSIS_V2): 2 tasks, binary semaphore, mutex, queue, PA1..PA4 outputs, TIM3 output-compare timer interrupt (like the exam project). TIM3 ISR releases the semaphore -> task 2 toggles PA2; task 1 toggles PA1 and feeds the queue -> task 2 toggles PA3 under the mutex.",
+  "config": {
+    "pins": {"PA1": {"mode": "output", "label": "LED1"}, "PA2": {"mode": "output"}, "PA3": {"mode": "output"},
+             "PA4": {"mode": "output"}},
+    "timers": {"TIM3": {"mode": "oc", "prescaler": 1599, "period": 999, "interrupt": true,
+                        "channels": {"1": {"mode": "timing", "pulse": 0}}}},
+    "freertos": {
+      "enabled": true,
+      "tasks": [{"name": "defaultTask", "entry": "StartDefaultTask", "priority": "osPriorityNormal", "stack": 128},
+                {"name": "myTask02", "entry": "StartTask02", "priority": "osPriorityAboveNormal", "stack": 128}],
+      "semaphores": [{"name": "mySem", "max": 1, "initial": 0}],
+      "mutexes": [{"name": "myMutex"}],
+      "queues": [{"name": "myQueue", "length": 16, "item_type": "uint16_t"}]
+    }
+  },
+  "user_code": {
+    "main.c": [
+      {"section": "5", "at": "replace", "code": [
+        "uint16_t n = 0;",
+        "for(;;)",
+        "{",
+        "  HAL_GPIO_TogglePin(LED1_GPIO_Port, LED1_Pin);",
+        "  osMessageQueuePut(myQueueHandle, &n, 0, 0);",
+        "  n++;",
+        "  osDelay(100);",
+        "}"]},
+      {"section": "StartTask02", "at": "replace", "code": [
+        "uint16_t v;",
+        "for(;;)",
+        "{",
+        "  if (osSemaphoreAcquire(mySemHandle, osWaitForever) == osOK)",
+        "  {",
+        "    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_2);",
+        "  }",
+        "  while (osMessageQueueGet(myQueueHandle, &v, NULL, 0) == osOK)",
+        "  {",
+        "    osMutexAcquire(myMutexHandle, osWaitForever);",
+        "    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_3);",
+        "    osMutexRelease(myMutexHandle);",
+        "  }",
+        "}"]},
+      {"section": "Callback 1", "at": "end", "code": [
+        "if (htim->Instance == TIM3)",
+        "{",
+        "  osSemaphoreRelease(mySemHandle);",
+        "}"]}
+    ]
+  },
+  "seconds": 2,
+  "expect": {
+    "errors": [],
+    "toggles": {"PA1": [15, 25], "PA2": [15, 25], "PA3": [5, 45]},
+    "silent": ["PA4"],
+    "text": {
+      "main.c": ["#include \"cmsis_os.h\"", "osKernelInitialize();", "mySemHandle = osSemaphoreNew(1, 0, &mySem_attributes);",
+                 "myMutexHandle = osMutexNew(&myMutex_attributes);",
+                 "myQueueHandle = osMessageQueueNew (16, sizeof(uint16_t), &myQueue_attributes);",
+                 "myTask02Handle = osThreadNew(StartTask02, NULL, &myTask02_attributes);",
+                 "/* USER CODE BEGIN StartTask02 */", "if (htim->Instance == TIM10)", "HAL_TIM_Base_Start_IT(&htim3);",
+                 "HAL_TIM_OC_Init(&htim3)", "TIM_OCMODE_TIMING", "osKernelStart();"],
+      "stm32f4xx_hal_msp.c": ["HAL_NVIC_SetPriority(PendSV_IRQn, 15, 0);", "HAL_NVIC_SetPriority(TIM3_IRQn, 5, 0);"]
+    }
+  }
+}

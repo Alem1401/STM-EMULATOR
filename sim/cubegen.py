@@ -87,11 +87,19 @@ def gpio_block(pins, mode, af, pull="GPIO_NOPULL", speed="GPIO_SPEED_FREQ_LOW"):
 def generate(files, an):
     """Returns ({filename: text}, notes[]) for everything that must be generated."""
     user_code = strip_comments("\n".join(t for n, t in files.items() if n.endswith(".c")))
+    # CubeMX user labels: "#define KEY_EXTI_IRQn EXTI0_IRQn" in main.h -> resolve so EXTI checks see EXTI0_IRQn
+    for m in re.finditer(r"#\s*define\s+(\w+)\s+(\w+_IRQn)\b", "\n".join(files.values())):
+        user_code = re.sub(rf"\b{m.group(1)}\b", m.group(2), user_code)
     defined = set(functions(user_code))
     gen, notes = {}, []
     rt = an["rtos"]["api"]
     used_pins = set(an["pins"])
     lower = {n.lower() for n in files}
+    own_msp = "stm32f4xx_hal_msp.c" in lower
+    _note = notes.append
+    def pin_note(text):          # pin choices only matter when the simulator writes the MSP file itself
+        if not own_msp:
+            _note(text)
 
     # ---------------- main.h ----------------
     if "main.h" not in lower:
@@ -168,7 +176,7 @@ void HAL_ResumeTick(void) {{ __HAL_TIM_ENABLE_IT(&{tb_handle}, TIM_IT_UPDATE); }
                 chs = [c["ch"] for c in t["channels"]] or [1, 2]
                 pins = [pick_pin(TIM_PINS[n][0][c], used_pins) for c in chs if c in TIM_PINS.get(n, ({}, 0))[0]]
                 lines += ["    GPIO_InitTypeDef g = {0};"] + gpio_block(pins, "GPIO_MODE_AF_PP", f"GPIO_AF{TIM_PINS[n][1]}_TIM{n}")
-                notes.append(f"TIM{n} input pins: " + ", ".join(f"CH{c}→P{p}" for c, p in zip(chs, pins)))
+                pin_note(f"TIM{n} input pins: " + ", ".join(f"CH{c}→P{p}" for c, p in zip(chs, pins)))
             lines.append("  }")
             msp.setdefault(fn, []).extend(lines)
         out_ch = [c for c in t["channels"] if c["kind"] == "PWM" or (c["kind"] == "OC" and c.get("ocmode") not in (None, "TIM_OCMODE_TIMING"))]
@@ -179,7 +187,7 @@ void HAL_ResumeTick(void) {{ __HAL_TIM_ENABLE_IT(&{tb_handle}, TIM_IT_UPDATE); }
                     pins.append(pick_pin(TIM_PINS[n][0][c["ch"]], used_pins))
             post += [f"  if (htim->Instance == TIM{n}) {{", "    GPIO_InitTypeDef g = {0};"] + \
                 gpio_block(pins, "GPIO_MODE_AF_PP", f"GPIO_AF{TIM_PINS[n][1]}_TIM{n}") + ["  }"]
-            notes.append(f"TIM{n} output pins (CubeMX default): " + ", ".join(f"CH{c['ch']}→P{p}" for c, p in zip(out_ch, pins)))
+            pin_note(f"TIM{n} output pins (CubeMX default): " + ", ".join(f"CH{c['ch']}→P{p}" for c, p in zip(out_ch, pins)))
 
     # ---------------- UART / I2C / SPI / ADC ----------------
     allc = user_code
@@ -196,7 +204,7 @@ void HAL_ResumeTick(void) {{ __HAL_TIM_ENABLE_IT(&{tb_handle}, TIM_IT_UPDATE); }
         if any(gpio_use(p) for p in pins) and n in UART_ALT:
             pins, af, bus = UART_ALT[n]
         clash = [p for p in pins if gpio_use(p)]
-        if clash:
+        if clash and not own_msp:
             notes.append(f"USART{n} pins {', '.join('P'+p for p in clash)} are also used as GPIO in your code!")
         used_pins.update(pins)
         lines = [f"  if (huart->Instance == USART{n}) {{", f"    __HAL_RCC_USART{n}_CLK_ENABLE();", "    GPIO_InitTypeDef g = {0};"]
@@ -206,7 +214,7 @@ void HAL_ResumeTick(void) {{ __HAL_TIM_ENABLE_IT(&{tb_handle}, TIM_IT_UPDATE); }
             uart_irqs.append((n, h))
         lines.append("  }")
         msp.setdefault("HAL_UART_MspInit", []).extend(lines)
-        notes.append(f"USART{n}: TX→P{pins[0]}, RX→P{pins[1]} (text appears in the UART console)")
+        pin_note(f"USART{n}: TX→P{pins[0]}, RX→P{pins[1]} (text appears in the UART console)")
     for h in an["handles"].get("I2C", []):
         kind, n = inst_of(h, "I2C")
         if n in I2C_PINS:

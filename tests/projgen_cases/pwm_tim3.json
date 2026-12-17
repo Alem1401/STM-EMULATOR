@@ -1,0 +1,22 @@
+{
+  "description": "TIM3 1 kHz PWM: CH1 25 % on PA6 (assigned), CH2 50 % without a pin (CubeMX default PA7 + note)",
+  "config": {
+    "pins": {"PA6": {"mode": "af", "af": "TIM3_CH1"}},
+    "timers": {"TIM3": {"mode": "pwm", "prescaler": 15, "period": 999,
+                        "channels": {"1": {"mode": "pwm1", "pulse": 250}, "2": {"mode": "pwm1", "pulse": 500}}}}
+  },
+  "user_code": {},
+  "seconds": 1,
+  "expect": {
+    "errors": [],
+    "notes": ["TIM3_CH2 had no pin assigned - using the CubeMX default pin PA7"],
+    "pwm": {"PA6": [25, 1000], "PA7": [50, 1000]},
+    "text": {
+      "main.c": ["HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);", "HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);",
+                 "HAL_TIM_MspPostInit(&htim3);", "sConfigOC.Pulse = 500;"],
+      "main.h": ["void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);"],
+      "stm32f4xx_hal_msp.c": ["PA6     ------> TIM3_CH1", "PA7     ------> TIM3_CH2", "GPIO_InitStruct.Pin = GPIO_PIN_6|GPIO_PIN_7;",
+                              "GPIO_InitStruct.Alternate = GPIO_AF2_TIM3;"]
+    }
+  }
+}

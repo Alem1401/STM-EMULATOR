@@ -372,8 +372,13 @@ def analyze(files, label_map=None):
                                "hint": "In FreeRTOS tasks use osDelay()/vTaskDelay() so other tasks can run meanwhile."})
         rtos_isr_api = re.compile(r"\b(\w+FromISR|osSemaphoreRelease|osMessageQueuePut|osThreadFlagsSet|osEventFlagsSet|portYIELD_FROM_ISR|portEND_SWITCHING_ISR)\s*\(")
         cat_cb = {"EXTI": r"HAL_GPIO_EXTI_\w*Callback", "TIM": r"HAL_TIM_\w+Callback", "USART": r"HAL_UART_\w+Callback", "ADC": r"HAL_ADC_\w+Callback"}
-        for pm in re.finditer(r"HAL_NVIC_SetPriority\s*\(\s*(\w+?)_IRQn\s*,\s*(\d+)", allcode):
+        aliases = {m.group(1): m.group(2)[:-5] for m in re.finditer(r"#\s*define\s+(\w+)\s+(\w+_IRQn)\b", "\n".join(files.values()))}
+        for pm in re.finditer(r"HAL_NVIC_SetPriority\s*\(\s*(\w+?)\s*,\s*(\d+)", allcode):
             irq, prio = pm.group(1), int(pm.group(2))
+            irq = aliases.get(irq, irq)
+            if not irq.endswith("_IRQn"):
+                continue
+            irq = irq[:-5]
             if prio >= 5:
                 continue
             bodies = [allcode[d[1]:d[2]] for n, ds in allfuncs.items() for d in ds if n == irq + "_IRQHandler"]

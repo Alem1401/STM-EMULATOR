@@ -343,7 +343,10 @@ def analyse(board, out, seconds, stimuli, syms):
         if not p:
             continue
         if p[0] == "PINEVT":
-            ev.append((float(p[1]), p[2], int(p[3]), int(p[4])))
+            try:
+                ev.append((float(p[1]), p[2], int(p[3]), int(p[4])))
+            except (ValueError, IndexError):
+                continue   # a Renode log line got mixed into the output
         elif p[0] == "PINSTATE":
             pinstate[(p[1], int(p[2]))] = int(p[3])
         elif p[0] == "REG":

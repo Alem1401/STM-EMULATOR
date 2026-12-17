@@ -1,0 +1,23 @@
+{
+  "description": "HSI 16 MHz, PC13 output with user label LED, toggled in the main loop",
+  "config": {
+    "name": "Blink",
+    "clock": {"sysclk_source": "HSI"},
+    "pins": {"PC13": {"mode": "output", "label": "LED", "level": 1}}
+  },
+  "user_code": {
+    "main.c": [
+      {"section": "WHILE", "at": "end", "code": ["HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);", "HAL_Delay(100);"]}
+    ]
+  },
+  "seconds": 2,
+  "expect": {
+    "errors": [],
+    "toggles": {"PC13": [12, 25]},
+    "text": {
+      "main.h": ["#define LED_Pin GPIO_PIN_13", "#define LED_GPIO_Port GPIOC"],
+      "main.c": ["HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);", "HAL_GPIO_Init(LED_GPIO_Port, &GPIO_InitStruct);",
+                 "/*Configure GPIO pin : LED_Pin */", "FLASH_LATENCY_0", "RCC_PLL_NONE", "__HAL_RCC_GPIOA_CLK_ENABLE();"]
+    }
+  }
+}

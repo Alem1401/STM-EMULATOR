@@ -1,0 +1,71 @@
+{
+  "description": "Everything else: no SWD (PA13 used as GPIO), TIM1 PWM (advanced timer) on PA8, TIM11 PWM on PB9, TIM4 CH3 OC toggle on PB8, TIM9 base interrupt, TIM5 OC without internal clock + interrupt, USART1 with TX moved to PB6 (PA9 is a GPIO) and RX on the default PA10, analog/input/open-drain pins, two EXTI pins sharing EXTI9_5",
+  "config": {
+    "debug_swd": false,
+    "pins": {
+      "PA8": {"mode": "af", "af": "TIM1_CH1"},
+      "PB9": {"mode": "af", "af": "TIM11_CH1", "label": "BUZZER"},
+      "PB8": {"mode": "af", "af": "TIM4_CH3"},
+      "PA9": {"mode": "output", "label": "BUSY"},
+      "PC14": {"mode": "output", "label": "T9_LED"},
+      "PC15": {"mode": "output", "label": "EXTI_LED"},
+      "PB13": {"mode": "output", "speed": "very_high"},
+      "PB14": {"mode": "output", "otype": "od", "level": 1},
+      "PA4": {"mode": "analog"},
+      "PB12": {"mode": "input", "pull": "down"},
+      "PB5": {"mode": "exti_rising", "pull": "down", "label": "SW1"},
+      "PA7": {"mode": "exti_rising", "pull": "down"},
+      "PA13": {"mode": "output"}
+    },
+    "timers": {
+      "TIM1": {"mode": "pwm", "prescaler": 15, "period": 999, "channels": {"1": {"mode": "pwm1", "pulse": 300}}},
+      "TIM11": {"mode": "pwm", "prescaler": 15, "period": 499, "channels": {"1": {"mode": "pwm1", "pulse": 250}}},
+      "TIM4": {"mode": "oc", "prescaler": 15, "period": 999, "channels": {"3": {"mode": "toggle", "pulse": 500}}},
+      "TIM9": {"mode": "base", "prescaler": 15999, "period": 99, "interrupt": true},
+      "TIM5": {"mode": "oc", "internal_clock": false, "prescaler": 15999, "period": 249, "interrupt": true,
+               "channels": {"1": {"mode": "timing"}}}
+    },
+    "uarts": {"USART1": {"baud": 9600}}
+  },
+  "user_code": {
+    "main.c": [
+      {"section": "WHILE", "at": "end", "code": [
+        "HAL_GPIO_WritePin(BUSY_GPIO_Port, BUSY_Pin, GPIO_PIN_SET);",
+        "HAL_UART_Transmit(&huart1, (uint8_t *)\"one\\r\\n\", 5, 100);",
+        "HAL_GPIO_WritePin(BUSY_GPIO_Port, BUSY_Pin, GPIO_PIN_RESET);",
+        "HAL_Delay(200);"]},
+      {"section": "4", "at": "end", "code": [
+        "void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)",
+        "{",
+        "  if (htim->Instance == TIM9) HAL_GPIO_TogglePin(T9_LED_GPIO_Port, T9_LED_Pin);",
+        "  if (htim->Instance == TIM5) HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_13);",
+        "}",
+        "void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)",
+        "{",
+        "  if (GPIO_Pin == SW1_Pin || GPIO_Pin == GPIO_PIN_7) HAL_GPIO_TogglePin(EXTI_LED_GPIO_Port, EXTI_LED_Pin);",
+        "}"]}
+    ]
+  },
+  "seconds": 1.5,
+  "headless_args": ["--set", "PB5=1@0.5", "--set", "PA7=1@1.0"],
+  "expect": {
+    "errors": [],
+    "notes": ["USART1_TX had no pin assigned - using PB6 because the default pin PA9 is taken",
+              "USART1_RX had no pin assigned - using the CubeMX default pin PA10"],
+    "pwm": {"PA8": [30, 500], "PB9": [50, 500], "PB8": [50, 500]},
+    "toggles": {"PC14": [12, 16], "PB13": [5, 7], "PC15": [2, 2], "PA9": [8, 20]},
+    "silent": ["PB14"],
+    "uart": {"usart1": "one\r\none\r\n"},
+    "text": {
+      "main.c": ["HAL_TIMEx_ConfigBreakDeadTime(&htim1, &sBreakDeadTimeConfig)", "HAL_TIM_OC_Start(&htim4, TIM_CHANNEL_3);",
+                 "HAL_TIM_PWM_Start(&htim11, TIM_CHANNEL_1);", "HAL_TIM_Base_Start_IT(&htim9);", "HAL_TIM_Base_Start_IT(&htim5);",
+                 "GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;", "GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;",
+                 "GPIO_InitStruct.Pull = GPIO_PULLDOWN;", "HAL_NVIC_SetPriority(EXTI9_5_IRQn, 0, 0);",
+                 "GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;"],
+      "stm32f4xx_hal_msp.c": ["void HAL_TIM_OC_MspInit(TIM_HandleTypeDef* htim_oc)", "HAL_NVIC_SetPriority(TIM5_IRQn, 0, 0);",
+                              "HAL_NVIC_SetPriority(TIM1_BRK_TIM9_IRQn, 0, 0);", "GPIO_InitStruct.Alternate = GPIO_AF3_TIM11;",
+                              "GPIO_InitStruct.Alternate = GPIO_AF1_TIM1;", "GPIO_InitStruct.Alternate = GPIO_AF7_USART1;",
+                              "PA10    ------> USART1_RX", "PB6     ------> USART1_TX"]
+    }
+  }
+}

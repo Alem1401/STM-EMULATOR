@@ -1,0 +1,21 @@
+{
+  "description": "Invalid configuration: PLL gives SYSCLK 100 MHz with APB1 /1 (100 MHz), PA13 used although Serial Wire debug owns it, a pin that does not exist and an impossible alternate function. Files are still generated and the simulator's own check must flag the clock.",
+  "config": {
+    "clock": {"sysclk_source": "PLL", "pll_source": "HSI", "pllm": 16, "plln": 400, "pllp": 4, "pllq": 8,
+              "ahb": 1, "apb1": 1, "apb2": 1},
+    "pins": {"PC13": {"mode": "output", "label": "LED"},
+             "PA13": {"mode": "output"},
+             "PB11": {"mode": "output"},
+             "PA5": {"mode": "af", "af": "TIM3_CH1"}}
+  },
+  "user_code": {
+    "main.c": [
+      {"section": "WHILE", "at": "end", "code": ["HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);", "HAL_Delay(100);"]}
+    ]
+  },
+  "seconds": 1,
+  "expect": {
+    "errors": ["SYSCLK = 100 MHz", "84 MHz", "APB1 = 100 MHz", "42 MHz", "PA13 is reserved", "PB11", "PA5 can not be TIM3_CH1"],
+    "check_errors": ["SYSCLK would be 100 MHz"]
+  }
+}

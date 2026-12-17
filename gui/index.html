@@ -48,6 +48,15 @@
   #code::selection { background:#2f5a8f99; color:transparent; }
   .t-c { color:#6b8f5f; font-style:italic; } .t-s { color:#e6a271; } .t-p { color:#c792ea; } .t-n { color:#f78c6c; } .t-k { color:#5fb3ff; }
   .t-h { color:#ffd479; } .t-m { color:#8fd4c8; } .t-u { color:#4c5870; }
+  /* autocomplete */
+  #ac { position:absolute; z-index:15; background:#161b24; border:1px solid #3a4252; border-radius:6px; box-shadow:0 8px 24px #000a; min-width:300px; max-width:640px; max-height:260px; overflow:auto; display:none; font:12.5px Consolas, monospace; }
+  #ac div { padding:3px 8px; white-space:nowrap; cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+  #ac div.on { background:#22406a; }
+  #ac .k { width:14px; text-align:center; font-size:10px; border-radius:3px; color:#000; flex:none; }
+  #ac .k.f { background:#ffd479; } #ac .k.m { background:#c792ea; } #ac .k.c { background:#8fd4c8; } #ac .k.t { background:#5fb3ff; } #ac .k.u { background:#9aa3b2; }
+  #ac .s { color:#8b95a7; overflow:hidden; text-overflow:ellipsis; } #ac .d { color:#6b7487; margin-left:auto; font-family:Segoe UI, sans-serif; font-size:11px; }
+  #sighint { position:absolute; z-index:14; background:#1d2330; border:1px solid #3a4252; border-radius:5px; padding:3px 8px; font:12px Consolas, monospace; color:#cfd6e4; display:none; pointer-events:none; white-space:nowrap; }
+  #sighint b { color:#ffd479; }
   /* problems */
   #problems { height:190px; overflow:auto; background:var(--panel2); border-top:1px solid var(--line); }
   .ph { position:sticky; top:0; background:var(--panel2); padding:6px 10px; font-weight:600; color:var(--dim); border-bottom:1px solid var(--line); display:flex; gap:10px; }
@@ -135,6 +144,8 @@
   <span class="pill idle" id="status">idle</span>
   <span id="clock">0.000 s</span>
   <span class="grow"></span>
+  <button id="bnew" title="Start a new project with the configurator (like STM32CubeMX)">🆕 New project</button>
+  <button id="bcfg" title="Change pins / clock / timers / UART / FreeRTOS and regenerate (keeps your USER CODE)">🛠 Configure</button>
   <button id="bpaste" title="Replace main.c with the text on your clipboard">📋 Paste main.c</button>
   <button id="bopen">📂 Open ▾</button>
   <button id="bex">📚 Examples ▾</button>
@@ -148,7 +159,7 @@
     <div class="editor">
       <div id="drop">Drop .c / .h files here</div>
       <div class="gutter" id="gutter"></div>
-      <div class="codewrap"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea></div>
+      <div class="codewrap"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea><div id="ac"></div><div id="sighint"></div></div>
     </div>
     <div id="problems"><div class="ph"><span>Problems</span><span id="probsum" class="mut"></span></div><div id="plist"></div></div>
   </section>
@@ -184,6 +195,7 @@
 <div id="tip"></div>
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
 <script src="/circuit.js"></script>
+<script src="/configurator.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -238,7 +250,8 @@ function render() {
 }
 function syncScroll() { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; gut.scrollTop = code.scrollTop; }
 code.addEventListener("scroll", syncScroll);
-code.addEventListener("input", () => { W.files[W.active] = code.value; dirty = true; clearTimeout(hlTimer); hlTimer = setTimeout(render, 25); scheduleAnalyze(); });
+code.addEventListener("input", e => { if (AC.suppress) {} else if (e.inputType && e.inputType.startsWith("insert") && e.inputType !== "insertLineBreak") acUpdate(); else { acClose(); sigHint(code.selectionStart); }
+  W.files[W.active] = code.value; dirty = true; clearTimeout(hlTimer); hlTimer = setTimeout(render, 25); scheduleAnalyze(); });
 code.addEventListener("keydown", e => {
   if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
   if (e.key === "Enter" && !e.ctrlKey) {  // keep indentation
@@ -257,6 +270,74 @@ function gotoLine(file, line) {
   syncScroll();
   const el = hl.children[line - 1]; if (el) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); }
 }
+
+// ======================= autocomplete =======================
+let COMP = [], compByName = {};
+fetch("/api/completions").then(r => r.json()).then(list => { COMP = list; for (const c of list) compByName[c.n] = c; });
+const AC = {open: false, items: [], idx: 0, start: 0};
+const charW = (() => { const c = document.createElement("canvas").getContext("2d"); c.font = "13px Consolas, 'Cascadia Mono', monospace"; return c.measureText("MMMMMMMMMM").width / 10; })();
+function caretXY(pos) {
+  const before = code.value.slice(0, pos), line = before.split("\n").length - 1, col = pos - (before.lastIndexOf("\n") + 1);
+  return {x: 10 + col * charW - code.scrollLeft, y: 8 + (line + 1) * 19 - code.scrollTop, line};
+}
+function userWords() {
+  const set = new Set(); for (const m of code.value.matchAll(/\b[A-Za-z_]\w{2,}\b/g)) set.add(m[0]); return set;
+}
+function acUpdate() {
+  const pos = code.selectionStart, before = code.value.slice(0, pos), m = before.match(/[A-Za-z_]\w*$/);
+  sigHint(pos);
+  if (!m || m[0].length < 2 || /\/\/[^\n]*$/.test(before.slice(before.lastIndexOf("\n") + 1))) return acClose();
+  const w = m[0], lw = w.toLowerCase();
+  const pref = [], cont = [];
+  for (const c of COMP) { const l = c.n.toLowerCase(); if (l === lw) continue; if (l.startsWith(lw)) pref.push(c); else if (lw.length >= 3 && l.includes(lw)) cont.push(c); if (pref.length > 60) break; }
+  const own = [...userWords()].filter(u => u !== w && u.toLowerCase().startsWith(lw) && !compByName[u]).slice(0, 8).map(u => ({n: u, k: "u", s: "", d: "in your code"}));
+  pref.sort((a, b) => (a.k === "f" ? 0 : 1) - (b.k === "f" ? 0 : 1) || a.n.length - b.n.length);
+  AC.items = [...own, ...pref, ...cont].slice(0, 40);
+  if (!AC.items.length) return acClose();
+  AC.start = pos - w.length; AC.idx = 0; AC.open = true; acRender();
+}
+function acRender() {
+  const box = $("ac"), p = caretXY(AC.start);
+  box.innerHTML = AC.items.map((c, i) => `<div class="${i === AC.idx ? "on" : ""}" data-i="${i}"><span class="k ${c.k}">${{f: "ƒ", m: "#", c: "C", t: "T", u: "•"}[c.k]}</span><b>${esc(c.n)}</b><span class="s">${esc(c.s || "")}</span><span class="d">${esc(c.d || "")}</span></div>`).join("");
+  box.style.left = Math.max(0, p.x) + "px"; box.style.top = p.y + 2 + "px"; box.style.display = "block";
+  const wrap = box.parentElement; if (p.y + 262 > wrap.clientHeight && p.y > 280) box.style.top = (p.y - 19 - Math.min(262, box.scrollHeight + 2)) + "px";
+  box.querySelectorAll("[data-i]").forEach(d => d.onmousedown = e => { e.preventDefault(); AC.idx = +d.dataset.i; acAccept(); });
+  const on = box.querySelector(".on"); if (on) on.scrollIntoView({block: "nearest"});
+}
+function acClose() { AC.open = false; $("ac").style.display = "none"; }
+function acAccept() {
+  const c = AC.items[AC.idx]; if (!c) return acClose();
+  const end = code.selectionStart; code.setSelectionRange(AC.start, end);
+  const isFn = c.k === "f" || (c.k === "m" && c.s && c.s.startsWith("("));
+  const nextCh = code.value[end] || "";
+  const text = c.n + (isFn && nextCh !== "(" ? (c.s === "()" || c.s === "(void)" ? "()" : "()") : "");
+  AC.suppress = true; document.execCommand("insertText", false, text); AC.suppress = false;
+  if (isFn && nextCh !== "(" && !(c.s === "()" || c.s === "(void)")) { const p = code.selectionStart - 1; code.setSelectionRange(p, p); }
+  acClose(); sigHint(code.selectionStart);
+}
+function acKey(e) {
+  if (!AC.open) return false;
+  if (e.key === "ArrowDown") { AC.idx = (AC.idx + 1) % AC.items.length; acRender(); }
+  else if (e.key === "ArrowUp") { AC.idx = (AC.idx - 1 + AC.items.length) % AC.items.length; acRender(); }
+  else if (e.key === "Enter" || e.key === "Tab") acAccept();
+  else if (e.key === "Escape") acClose();
+  else return false;
+  e.preventDefault(); e.stopImmediatePropagation(); return true;
+}
+function sigHint(pos) {
+  const box = $("sighint"), before = code.value.slice(0, pos), lineStart = before.lastIndexOf("\n") + 1, line = before.slice(lineStart);
+  let depth = 0, i = line.length - 1;
+  for (; i >= 0; i--) { if (line[i] === ")") depth++; else if (line[i] === "(") { if (depth === 0) break; depth--; } }
+  const m = i > 0 ? line.slice(0, i).match(/([A-Za-z_]\w*)\s*$/) : null, c = m && compByName[m[1]];
+  if (!c || !c.s || c.s === "()" || c.s === "(void)") { box.style.display = "none"; return; }
+  const argIdx = (line.slice(i + 1).match(/,/g) || []).length, params = c.s.slice(1, -1).split(",");
+  box.innerHTML = esc(c.n) + "(" + params.map((p, k) => k === argIdx ? `<b>${esc(p.trim())}</b>` : esc(p.trim())).join(", ") + ")";
+  const p = caretXY(lineStart + i - m[1].length); box.style.left = Math.max(0, p.x) + "px"; box.style.top = (p.y - 19 - 24) + "px"; box.style.display = "block";
+}
+code.addEventListener("keydown", acKey, true);
+code.addEventListener("blur", () => setTimeout(() => { acClose(); $("sighint").style.display = "none"; }, 150));
+code.addEventListener("click", () => { acClose(); sigHint(code.selectionStart); });
+code.addEventListener("scroll", () => { if (AC.open) acRender(); });
 
 // ======================= file tabs =======================
 function renderTabs() {
@@ -610,7 +691,7 @@ async function poll() {
     const st = S.status === "running" && !S.running ? "paused" : S.status;
     $("status").className = "pill " + st; $("status").textContent = st === "running" && S.func ? `running · ${S.func}()` : st;
     $("clock").textContent = (S.t / 1000).toFixed(3) + " s";
-    $("msgbar").textContent = S.message || (S.ready ? "Running. Change the code and press Run again to restart with the new code." : "");
+    if (Date.now() < flashMsg.until) $("msgbar").textContent = flashMsg.text; else $("msgbar").textContent = S.message || (S.ready ? "Running. Change the code and press Run again to restart with the new code." : "");
     const active = S.ready || S.status === "starting";
     $("bpause").disabled = !S.ready; $("bpause").textContent = S.running ? "⏸ Pause" : "▶ Resume";
     $("brestart").disabled = !(S.ready || S.status === "stopped" || (S.status === "error" && S.build && S.build.ok));
@@ -622,7 +703,7 @@ async function poll() {
   } catch (e) { $("status").className = "pill error"; $("status").textContent = "simulator not running"; $("msgbar").textContent = "Lost connection to the simulator program - start it again with START SIMULATOR.bat"; }
   setTimeout(poll, 90);
 }
-let lastSig = "";
+let lastSig = "", flashMsg = {until: 0, text: ""};
 
 // ======================= buttons =======================
 function run() {
@@ -690,6 +771,23 @@ $("bsetup").onclick = async () => {
 $("split").onmousedown = e => { e.preventDefault(); const mv = ev => { const w = Math.min(Math.max(ev.clientX, 380), innerWidth - 480); document.querySelector("main").style.gridTemplateColumns = `${w}px 6px 1fr`; }; const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); drawLA(); }; addEventListener("mousemove", mv); addEventListener("mouseup", up); };
 window.addEventListener("resize", () => panelBuilt === "signals" && drawLA());
 window.addEventListener("beforeunload", () => { if (dirty) navigator.sendBeacon && save(); });
+
+// ======================= project configurator =======================
+function openConfigurator(mode) {
+  W.files[W.active] = code.value;
+  const hasCode = Object.values(W.files).some(t => t && t.trim().length > 60);
+  if (mode === "edit" && !W.project && !confirm("This code was not made with the configurator, so its settings can't be read back.\n\nOpen the configurator with default settings? (Generating will add/replace main.c, main.h and stm32f4xx_hal_msp.c, keeping code inside USER CODE sections.)")) return;
+  Configurator.open({mode, config: mode === "edit" ? W.project : null, hasCode, post, files: () => W.files,
+    onGenerate: (files, config, notes) => {
+      if (mode === "new") W.files = {};
+      Object.assign(W.files, files); W.project = config;
+      W.active = "main.c"; code.value = W.files["main.c"]; renderTabs(); render(); code.scrollTop = 0;
+      post("/api/save", {files: W.files, labels: W.labels, active: W.active, project: config}); analyzeNow();
+      flashMsg = {until: Date.now() + 8000}; $("msgbar").textContent = flashMsg.text = "Code generated: " + Object.keys(files).join(", ") + (notes.length ? " · " + notes.join(" · ") : "") + " — write your code inside the USER CODE sections, then ▶ Run.";
+    }});
+}
+$("bnew").onclick = () => openConfigurator("new");
+$("bcfg").onclick = () => openConfigurator("edit");
 
 // ======================= circuit view =======================
 let bview = localStorage.getItem("bview") || "circuit";

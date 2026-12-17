@@ -545,7 +545,16 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif p in ("/circuit.js",):
+        elif p == "/api/completions":
+            from sim.completions import build as comp_build
+            self._json(comp_build())
+        elif p == "/api/projdefault":
+            try:
+                from sim import projgen
+                self._json(projgen.default_config())
+            except Exception as e:
+                self._json({"error": str(e)})
+        elif p in ("/circuit.js", "/configurator.js"):
             b = open(os.path.join(GUI_DIR, p[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -581,10 +590,23 @@ class H(BaseHTTPRequestHandler):
                 return self._json(analyze_only(body.get("files", {}), body.get("labels", {})))
             except Exception as e:
                 return self._json({"error": str(e)})
+        if p == "/api/projgen":
+            try:
+                import importlib
+                from sim import projgen
+                importlib.reload(projgen)
+                old = body.get("files") if body.get("keep_user_code") else None
+                res = projgen.generate(body.get("config", {}), old)
+                if not res.get("errors") or body.get("force"):
+                    S.ws["project"] = body.get("config", {}); save_workspace(S.ws)
+                return self._json(res)
+            except Exception as e:
+                import traceback
+                return self._json({"files": {}, "notes": [], "errors": [f"Generator error: {e}"], "trace": traceback.format_exc()})
         if p == "/api/run":
             S.run(body.get("files", {}), body.get("labels", {}))
         elif p == "/api/save":
-            S.ws.update({k: body[k] for k in ("files", "labels", "active", "circuit") if k in body}); save_workspace(S.ws)
+            S.ws.update({k: body[k] for k in ("files", "labels", "active", "circuit", "project") if k in body}); save_workspace(S.ws)
         elif p == "/api/pause":
             S.running = False
         elif p == "/api/resume":

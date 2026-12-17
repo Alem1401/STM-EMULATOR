@@ -1,0 +1,19 @@
+{
+  "description": "TIM3 CH1 PWM on the alternative pin PB4 (label PWM_OUT), 75 % duty",
+  "config": {
+    "pins": {"PB4": {"mode": "af", "af": "TIM3_CH1", "label": "PWM_OUT"}},
+    "timers": {"TIM3": {"mode": "pwm", "prescaler": 15, "period": 999, "channels": {"1": {"pulse": 750}}}}
+  },
+  "user_code": {},
+  "seconds": 1,
+  "expect": {
+    "errors": [],
+    "pwm": {"PB4": [75, 1000]},
+    "silent": ["PA6"],
+    "text": {
+      "main.h": ["#define PWM_OUT_Pin GPIO_PIN_4", "#define PWM_OUT_GPIO_Port GPIOB"],
+      "stm32f4xx_hal_msp.c": ["PB4     ------> TIM3_CH1", "GPIO_InitStruct.Pin = PWM_OUT_Pin;",
+                              "HAL_GPIO_Init(PWM_OUT_GPIO_Port, &GPIO_InitStruct);", "__HAL_RCC_GPIOB_CLK_ENABLE();"]
+    }
+  }
+}

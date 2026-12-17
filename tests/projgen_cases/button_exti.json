@@ -1,0 +1,31 @@
+{
+  "description": "PA0 button (EXTI falling edge, pull-up, label BTN) toggles the PC13 LED from HAL_GPIO_EXTI_Callback",
+  "config": {
+    "pins": {"PC13": {"mode": "output", "label": "LED", "level": 1},
+             "PA0": {"mode": "exti_falling", "pull": "up", "label": "BTN"}}
+  },
+  "user_code": {
+    "main.c": [
+      {"section": "4", "at": "end", "code": [
+        "void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)",
+        "{",
+        "  if (GPIO_Pin == BTN_Pin)",
+        "  {",
+        "    HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);",
+        "  }",
+        "}"]}
+    ]
+  },
+  "seconds": 2,
+  "headless_args": ["--press", "PA0@0.5-0.7", "--press", "PA0@1.2-1.4"],
+  "expect": {
+    "errors": [],
+    "toggles": {"PC13": [2, 2]},
+    "first_change_after_ms": {"PC13": 499},
+    "text": {
+      "main.h": ["#define BTN_EXTI_IRQn EXTI0_IRQn"],
+      "main.c": ["GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;", "GPIO_InitStruct.Pull = GPIO_PULLUP;",
+                 "HAL_NVIC_SetPriority(BTN_EXTI_IRQn, 0, 0);", "HAL_NVIC_EnableIRQ(BTN_EXTI_IRQn);"]
+    }
+  }
+}

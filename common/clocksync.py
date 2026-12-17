@@ -20,7 +20,7 @@ def _set_timer(t, f):
     try:   # capture/compare channels run on their own LimitTimer - keep them in step (PWM duty)
         fi = clr.GetClrType(type(t)).GetField('channels', _FL)
         for ch in fi.GetValue(t):
-            ch.Timer.Frequency = f
+            ch.GetType().GetField('Timer', _FL).GetValue(ch).Frequency = f
     except Exception:
         pass
 

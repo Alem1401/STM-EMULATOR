@@ -103,6 +103,20 @@ Tabs below the board:
 
 Example programs are in the **📚 Examples** menu (LED blink, button interrupt, timer, PWM, UART, FreeRTOS …).
 
+### Writing code without STM32CubeIDE — 🆕 New project / 🛠 Configure
+A configurator like STM32CubeMX is built in:
+- **📌 Pinout** — click a pin on the chip and choose GPIO_Output / GPIO_Input / GPIO_EXTI / TIM channel / USART; set label, level, pull, speed.
+- **⏱ Clock** — HSI / HSE / PLL (M, N, P), AHB / APB prescalers; all frequencies are calculated live and invalid settings are flagged.
+- **⏲ Timers** — time base, PWM or output compare; prescaler / period with a calculator ("I want a period of 500 ms").
+- **📡 UART** and **🧵 FreeRTOS** (tasks, semaphores, mutexes, queues).
+
+**⚙ Generate code** creates `main.c`, `main.h` and `stm32f4xx_hal_msp.c` exactly like CubeMX. Write your code inside the
+`/* USER CODE BEGIN … */` / `/* USER CODE END … */` sections: when you change the configuration later (🛠 Configure) and
+generate again, that code is kept.
+
+The editor has **autocomplete** for HAL, CMSIS-RTOS2 and FreeRTOS functions and constants (↑/↓, Enter or Tab to accept,
+Esc to close) and shows the parameters of the function you are typing.
+
 ### Circuit editor (🔌 Circuit)
 The real Blackpill board with all its header pins. Add parts (**＋ LED**, **＋ Push button** …), then click a part's leg
 and a pin to connect them with a wire. Everything reacts live:
