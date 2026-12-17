@@ -405,6 +405,9 @@ PRIVILEGED_DATA static volatile UBaseType_t uxSchedulerSuspended	= ( UBaseType_t
 #if(  configCHECK_FOR_STACK_OVERFLOW > 0 )
 
 	extern void vApplicationStackOverflowHook( TaskHandle_t xTask, char *pcTaskName );
+	#ifdef EMU_RTOS
+		extern void emu_remember_task_name( TaskHandle_t xTask, const char *pcTaskName );
+	#endif
 
 #endif
 
@@ -2068,6 +2071,9 @@ BaseType_t xReturn;
 		FreeRTOSConfig.h file. */
 		portCONFIGURE_TIMER_FOR_RUN_TIME_STATS();
 
+		#if defined( EMU_RTOS ) && ( configCHECK_FOR_STACK_OVERFLOW > 0 )
+			emu_remember_task_name( ( TaskHandle_t ) pxCurrentTCB, pxCurrentTCB->pcTaskName );
+		#endif
 		traceTASK_SWITCHED_IN();
 
 		/* Setting up the timer tick is hardware specific and thus in the
@@ -3039,6 +3045,9 @@ void vTaskSwitchContext( void )
 		/* Select a new task to run using either the generic C or port
 		optimised asm code. */
 		taskSELECT_HIGHEST_PRIORITY_TASK(); /*lint !e9079 void * is used as this macro is used with timers and co-routines too.  Alignment is known to be fine as the type of the pointer stored and retrieved is the same. */
+		#if defined( EMU_RTOS ) && ( configCHECK_FOR_STACK_OVERFLOW > 0 )
+			emu_remember_task_name( ( TaskHandle_t ) pxCurrentTCB, pxCurrentTCB->pcTaskName );
+		#endif
 		traceTASK_SWITCHED_IN();
 
 		/* After the new task is switched in, update the global errno. */

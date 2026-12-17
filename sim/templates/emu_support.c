@@ -74,14 +74,32 @@ __attribute__((weak)) void SysTick_Handler(void) {
 
 #ifdef EMU_RTOS
 /* ---------- FreeRTOS diagnostics ---------- */
+static TaskHandle_t emu_running_task;
+static char emu_running_name[configMAX_TASK_NAME_LEN];
+
+/* Copy out of the TCB before the task runs, since its stack may later overwrite the TCB. */
+void emu_remember_task_name(TaskHandle_t task, const char *name) {
+    unsigned int i = 0;
+    while (i + 1 < sizeof emu_running_name && name[i]) {
+        emu_running_name[i] = name[i];
+        i++;
+    }
+    emu_running_name[i] = '\0';
+    emu_running_task = task;
+}
+
 void emu_rtos_assert(const char *file, int line) {
     taskDISABLE_INTERRUPTS();
     emu_report("FreeRTOS check failed: configASSERT in ", base(file), "", line);
     for (;;) { }
 }
 __attribute__((weak)) void vApplicationStackOverflowHook(TaskHandle_t t, char *name) {
-    (void)t; taskDISABLE_INTERRUPTS();
-    emu_report("Stack overflow in task '", name, "' - give it a bigger stack_size", -1);
+    (void)name;
+    taskDISABLE_INTERRUPTS();
+    if (t == emu_running_task && emu_running_name[0])
+        emu_report("Stack overflow in task '", emu_running_name, "' - give it a bigger stack_size", -1);
+    else
+        emu_report("A task overflowed its stack - give it a bigger stack_size", "", "", -1);
     for (;;) { }
 }
 __attribute__((weak)) void vApplicationMallocFailedHook(void) {

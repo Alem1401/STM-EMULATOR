@@ -1,9 +1,9 @@
 """
 Build + run pasted STM32F401 code without the GUI and print what happened.
 
-    python -m sim.headless examples/rtos_timer_two_tasks.c --seconds 4 [--press PA0@1-1.2] [--set PB0=1@0.5] [--json]
+    python -m sim.headless examples/ex07_rtos_two_tasks.c --seconds 4 [--press PA0@1-1.2] [--set PB0=1@0.5] [--json]
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import emu  # noqa: E402
@@ -34,14 +34,8 @@ def main():
         name = "main.c" if len(a.files) == 1 and f.endswith(".c") else os.path.basename(f)
         files[name] = open(f, encoding="utf-8", errors="replace").read()
     labels = dict(x.split("=", 1) for x in a.label)
-    out_dir = os.path.join(ROOT, "build", f"headless_{os.getpid()}")
-    emu.BUILD = out_dir                      # private Renode files too
-    os.makedirs(out_dir, exist_ok=True)
-    try:
-        _run(a, files, labels, out_dir)
-    finally:
-        import shutil
-        shutil.rmtree(out_dir, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="stm32-headless-") as out_dir:
+        return _run(a, files, labels, out_dir)
 
 
 def _run(a, files, labels, out_dir):
@@ -50,12 +44,21 @@ def _run(a, files, labels, out_dir):
     if r["ok"]:
         syms = symbols(r["elf"])
         st = emu.parse_stimuli("blackpill", a.press, a.set)
-        out = emu.run_renode("blackpill", r["elf"], a.seconds, st, False, None,
-                             syms.get("emu_msg"), syms.get("emu_console"))
-        open(os.path.join(emu.BUILD, "renode_log.txt"), "w", encoding="utf-8").write(out)
+        try:
+            out = emu.run_renode("blackpill", r["elf"], a.seconds, st, False, None,
+                                 syms.get("emu_msg"), syms.get("emu_console"))
+        except emu.RenodeError as e:
+            result.update(renode_error=str(e), renode_log=e.output[-5000:])
+            if a.json:
+                print(json.dumps(result, indent=1))
+            else:
+                print(e.output[-5000:], file=sys.stderr)
+                print(e, file=sys.stderr)
+            return 1
         fsyms, _ = emu.symbols(r["elf"])
         res = emu.analyse("blackpill", out, a.seconds, st, fsyms)
-        msg = [l[7:] for l in out.splitlines() if l.startswith("EMUMSG ")]
+        msg = [bytes.fromhex(l[7:]).split(b"\0", 1)[0].decode("utf-8", "replace")
+               for l in out.splitlines() if l.startswith("EMUMSG ")]
         con = [bytes.fromhex(l[7:].strip()).decode("latin-1") for l in out.splitlines() if l.startswith("EMUOUT ")]
         result.update(pins=res["pins"], final_func=res["final_func"], warnings=res["warnings"], uart=res["uart"],
                       emu_msg=explain(msg[0])[0] if msg else None, printf=con[0] if con else "", renode_errors=res["errors"])
@@ -78,4 +81,4 @@ def _run(a, files, labels, out_dir):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -2,7 +2,7 @@
 Builds pasted STM32F401 code: analyse -> generate the missing CubeMX files -> compile -> link.
 Libraries (HAL, FreeRTOS) are compiled once and cached in build/cache.
 """
-import glob, hashlib, os, re, shutil, subprocess, threading
+import glob, hashlib, os, re, shutil, subprocess, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
 from . import analyze as A, cubegen as G
 
@@ -10,7 +10,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR = os.path.join(ROOT, "vendor")
 BUILD = os.path.join(ROOT, "build")
 CACHE = os.path.join(BUILD, "cache")
-WORK = os.path.join(BUILD, "work")
 LD = os.path.join(ROOT, "common", "stm32f4.ld")
 
 HAL_INC = os.path.join(VENDOR, "STM32F4xx_HAL_Driver", "Inc")
@@ -69,6 +68,24 @@ def tool(gcc, name):
     return gcc.replace("arm-none-eabi-gcc", "arm-none-eabi-" + name)
 
 
+def validate_source_files(files):
+    """Names are flat workspace filenames, including on Windows."""
+    if not isinstance(files, dict):
+        raise ValueError("Files must be an object mapping filenames to text.")
+    seen = set()
+    for name, content in files.items():
+        if (not isinstance(name, str) or not name or name[-1] in " ."
+                or any(c in '/\\:*?"<>|' or ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in name)
+                or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³]",
+                                name.split(".", 1)[0].rstrip(" "), re.I)):
+            raise ValueError(f"Invalid workspace filename: {name!r}")
+        if name.casefold() in seen:
+            raise ValueError(f"Duplicate workspace filename: {name!r}")
+        if not isinstance(content, str):
+            raise ValueError(f"File contents must be text: {name!r}")
+        seen.add(name.casefold())
+
+
 def _h(*parts):
     h = hashlib.sha1()
     for p in parts:
@@ -100,13 +117,20 @@ def _lib(gcc, name, srcs, flags, key, progress=None):
         return path
     if progress:
         progress(f"First run: compiling {name} library ({len(srcs)} files, only once) ...")
-    res = _compile_many(gcc, srcs, flags, os.path.join(CACHE, f"{name}-{key}"))
-    bad = [r for r in res if r[2] != 0]
-    if bad:
-        raise RuntimeError(f"{name} library failed to compile:\n" + bad[0][3][-3000:])
-    tmp = path + f".{os.getpid()}.tmp"
-    subprocess.run([tool(gcc, "ar"), "rcs", tmp, *[r[1] for r in res]], check=True)
-    os.replace(tmp, path)
+    os.makedirs(CACHE, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{name}-{key}-", dir=CACHE) as staging:
+        res = _compile_many(gcc, srcs, flags, staging)
+        bad = [r for r in res if r[2] != 0]
+        if bad:
+            raise RuntimeError(f"{name} library failed to compile:\n" + bad[0][3][-3000:])
+        archive = os.path.join(staging, "lib.a")
+        subprocess.run([tool(gcc, "ar"), "rcs", archive, *[r[1] for r in res]], check=True)
+        try:
+            os.replace(archive, path)
+        except PermissionError:
+            # On Windows a linker may already have the other build's complete archive open.
+            if not os.path.isfile(path):
+                raise
     return path
 
 
@@ -155,6 +179,7 @@ def parse_gcc(text, work):
 def build(files, label_map=None, progress=None, out_dir=None):
     """files: {name: text}. Returns dict(ok, elf, diags, analysis, generated, notes, log).
     out_dir: private build folder (so the GUI and command-line runs never overwrite each other)."""
+    validate_source_files(files)
     out_dir = out_dir or os.path.join(BUILD, "default")
     WORK = os.path.join(out_dir, "work")
     gcc = find_gcc()
@@ -166,9 +191,13 @@ def build(files, label_map=None, progress=None, out_dir=None):
     gen, notes, info = G.generate(files, an)
     rt = an["rtos"]["api"]
     mode = G.systick_mode(an, info)
-    shutil.rmtree(WORK, ignore_errors=True)
-    os.makedirs(WORK, exist_ok=True)
-    for name, text in {**gen, **files}.items():
+    if os.path.lexists(WORK):
+        shutil.rmtree(WORK)
+    os.makedirs(WORK)
+    # Match overrides case-insensitively so each filename points to the same source on every OS.
+    sources = {n.casefold(): (n, t) for n, t in gen.items()}
+    sources.update({n.casefold(): (n, t) for n, t in files.items()})
+    for name, text in sources.values():
         if name.lower().endswith("stm32f4xx_hal_conf.h"):
             continue  # the simulator's own HAL configuration is always used
         open(os.path.join(WORK, name), "w", encoding="utf-8", newline="\n").write(text)
@@ -201,10 +230,13 @@ def build(files, label_map=None, progress=None, out_dir=None):
         cfg = gen.get("FreeRTOSConfig.h") or files.get("FreeRTOSConfig.h", "")
         rlib_flags = CPU + BASE_DEFS + ["-DEMU_RTOS"] + [f"-I{i}" for i in [WORK, HAL_INC, *CMSIS_INC, *RTOS_INC]] + \
             ["-Os", "-g", "-ffunction-sections", "-fdata-sections"]
-        libs.insert(0, lib(gcc, "freertos", kernel, rlib_flags, _h(cfg, CPU), say))
+        with open(kernel[0], "rb") as tasks_source:
+            kernel_key = _h(cfg, CPU, tasks_source.read())
+        libs.insert(0, lib(gcc, "freertos", kernel, rlib_flags, kernel_key, say))
 
     user_c = [n for n in files if n.endswith(".c")]
-    gen_c = [n for n in gen if n.endswith(".c") and n not in files]
+    user_names = {n.casefold() for n in files}
+    gen_c = [n for n in gen if n.endswith(".c") and n.casefold() not in user_names]
     srcs = [os.path.join(WORK, n) for n in user_c + gen_c] + rtos_srcs + [SYSTEM_C]
     say("Compiling " + ", ".join(user_c) + " ...")
     res = _compile_many(gcc, srcs, common + ["-O0", "-g3", "-std=gnu11", "-Wall", "-Wno-unused-variable",

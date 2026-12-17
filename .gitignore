@@ -9,3 +9,4 @@ gui/settings.json
 
 # test repros from development
 examples/_bugs/
+examples/_private/

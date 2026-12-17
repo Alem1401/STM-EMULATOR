@@ -1,7 +1,7 @@
 """Create STM32-Simulator.zip to share with classmates (without build caches / personal workspace)."""
 import os, zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SKIP_DIRS = {"build", "__pycache__", "_bugs", ".git"}
+SKIP_DIRS = {"build", "__pycache__", "_bugs", "_private", ".git"}
 SKIP_FILES = {"workspace.json", "settings.json", "make_zip.py"}
 out = os.path.join(os.path.dirname(ROOT), "STM32-Simulator.zip")
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

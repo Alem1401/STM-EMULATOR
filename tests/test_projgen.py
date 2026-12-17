@@ -77,11 +77,15 @@ def run_headless(files, seconds, extra=()):
                 fh.write(t)
             paths.append(p)
         r = subprocess.run([sys.executable, "-m", "sim.headless", *paths, "--seconds", str(seconds), "--json", *extra],
-                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=720)
         try:
-            return json.loads(r.stdout[r.stdout.index("{"):])
+            result = json.loads(r.stdout)
         except ValueError:
             return {"crash": (r.stdout + r.stderr)[-3000:]}
+        if r.returncode or result.get("renode_error"):
+            reason = result.get("renode_error", f"Headless run exited with code {r.returncode}.")
+            return {"crash": reason + "\n" + result.get("renode_log", r.stderr)[-3000:]}
+        return result
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -385,6 +389,39 @@ class EmulatorCases(unittest.TestCase):
 
     def test_merge_regenerated_builds(self):
         self.check("merge_regenerated", {"toggles": {"PC13": [15, 25]}})
+
+    def test_stack_overflow_keeps_original_task_name(self):
+        # Damage the canary and TCB name independently to trigger the actual FreeRTOS check.
+        firmware = """
+#include "stm32f4xx_hal.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "cmsis_os2.h"
+
+static StackType_t stack[128];
+static StaticTask_t tcb;
+
+static void failing_task(void *arg) {
+    (void)arg;
+    taskENTER_CRITICAL();
+    pcTaskGetName(NULL)[0] = 'X';
+    stack[0] = 0;
+    taskEXIT_CRITICAL();
+    taskYIELD();
+    for (;;) {}
+}
+
+int main(void) {
+    HAL_Init();
+    xTaskCreateStatic(failing_task, "ŽutiTask", 128, NULL, 2, stack, &tcb);
+    vTaskStartScheduler();
+    for (;;) {}
+}
+"""
+        d = run_headless({"main.c": firmware}, 0.5)
+        self.assertNotIn("crash", d, d.get("crash"))
+        self.assertTrue(d["build_ok"], d["diags"])
+        self.assertEqual(d.get("emu_msg"), "Stack overflow in task 'ŽutiTask' - give it a bigger stack_size")
 
 
 def _make_case_test(name):

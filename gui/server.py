@@ -4,15 +4,16 @@ Runs Renode in the background and serves the GUI at http://127.0.0.1:8770
 
     python gui/server.py            (or double-click "START SIMULATOR.bat")
 """
-import glob, json, os, queue, re, shutil, struct, subprocess, sys, threading, time, webbrowser
+import glob, json, os, queue, re, struct, subprocess, sys, tempfile, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import parse_qs
 
 GUI_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(GUI_DIR)
 sys.path.insert(0, ROOT)
 import emu  # noqa: E402
 from sim import analyze as A, cubegen as G  # noqa: E402
-from sim.build import build as sim_build, find_gcc, tool  # noqa: E402
+from sim.build import build as sim_build, find_gcc, tool, validate_source_files  # noqa: E402
 from sim.explain import explain  # noqa: E402
 
 PORT = int(os.environ.get("STM32SIM_PORT", "8770"))
@@ -75,7 +76,7 @@ def load_workspace():
             return w
     except Exception:
         pass
-    ex = os.path.join(EXAMPLES, "rtos_timer_two_tasks.c")
+    ex = os.path.join(EXAMPLES, "ex07_rtos_two_tasks.c")
     text = open(ex, encoding="utf-8").read() if os.path.exists(ex) else "/* paste your main.c here */\n"
     return {"files": {"main.c": text}, "labels": {}, "active": "main.c", "speed": 1.0}
 
@@ -98,6 +99,9 @@ def setup_status():
 class Session:
     def __init__(self):
         self.lock = threading.RLock()
+        self.lifecycle = threading.Lock()
+        self.builder = None
+        self.out_dir = OUT
         self.ws = load_workspace()
         self.proc = None
         self.gen = 0
@@ -131,15 +135,24 @@ class Session:
 
     # ---------------- build + start ----------------
     def run(self, files, labels):
+        with self.lifecycle:
+            if self.builder and self.builder.is_alive():
+                return False
+            self.stop_renode()
+            with self.lock:
+                self.ws["files"], self.ws["labels"] = files, labels
+                save_workspace(self.ws)
+                self.reset_runtime()
+                self.status, self.message = "building", "Building ..."
+                self.build_res = self.elf = None
+            self.builder = threading.Thread(target=self._build_and_start, args=(files, labels), daemon=True)
+            self.builder.start()
+            return True
+
+    def _build_progress(self, message):
         with self.lock:
-            self.ws["files"], self.ws["labels"] = files, labels
-            save_workspace(self.ws)
-            self.status, self.message = "building", "Building ..."
-            self.build_res = None
-        self.stop_renode()
-        with self.lock:
-            self.reset_runtime()
-        threading.Thread(target=self._build_and_start, args=(files, labels), daemon=True).start()
+            if self.status == "building":
+                self.message = message
 
     def _build_and_start(self, files, labels):
         try:
@@ -148,26 +161,31 @@ class Session:
                 labels = guess_labels(an["labels_missing"], labels, ["P" + k for k in an["pins"]])
                 with self.lock:
                     self.ws["labels"] = labels
-            res = sim_build(files, labels, progress=lambda s: setattr(self, "message", s), out_dir=OUT)
+            res = sim_build(files, labels, progress=self._build_progress, out_dir=self.out_dir)
         except Exception as e:
             import traceback
             with self.lock:
-                self.status, self.message = "error", f"Internal build error: {e}"
+                if self.status == "building":
+                    self.status, self.message = "error", f"Internal build error: {e}"
                 self.add_log(traceback.format_exc())
             return
-        with self.lock:
-            self.build_res = res
-            if not res["ok"]:
-                n = sum(1 for d in res["diags"] if d["sev"] == "error")
-                self.status, self.message = "error", f"Build failed: {n} error(s). See Problems below the code."
-                return
-            self.elf = res["elf"]
-        self.start_renode()
+        with self.lifecycle:
+            with self.lock:
+                if self.status != "building":
+                    return
+                self.build_res = res
+                if not res["ok"]:
+                    n = sum(1 for d in res["diags"] if d["sev"] == "error")
+                    self.status, self.message = "error", f"Build failed: {n} error(s). See Problems below the code."
+                    return
+                self.elf = res["elf"]
+            self.start_renode()
 
     def restart(self):
-        if self.elf and os.path.exists(self.elf):
-            self.stop_renode()
-            self.start_renode()
+        with self.lifecycle:
+            if self.elf and os.path.exists(self.elf):
+                self.stop_renode()
+                self.start_renode()
 
     def start_renode(self):
         b = emu.BOARDS[BOARD]
@@ -178,7 +196,7 @@ class Session:
         with self.lock:
             self.reset_runtime()
             self.status, self.message = "starting", "Starting the emulator ..."
-        os.makedirs(OUT, exist_ok=True)
+        os.makedirs(self.out_dir, exist_ok=True)
         # symbols
         nm = subprocess.run([tool(find_gcc(), "nm"), "-n", self.elf], capture_output=True, text=True).stdout
         for line in nm.splitlines():
@@ -193,24 +211,31 @@ class Session:
                 mem.append((name, self.syms[name], size))
         repl_src = open(os.path.join(ROOT, "boards", b["repl"])).read()
         repl_src = re.sub(r"UserButton:.*?-> gpioPortA@0\n", "", repl_src, flags=re.S)
-        repl = os.path.join(OUT, "platform.repl")
+        repl = os.path.join(self.out_dir, "platform.repl")
         open(repl, "w").write(repl_src)
         hooks = (open(os.path.join(ROOT, "common", "live_hooks.py")).read()
                  .replace("COMMON_DIR", repr(fw(os.path.join(ROOT, "common"))))
                  .replace("BOARD_NAME", repr(BOARD)).replace("PORTS", repr(b["ports"])).replace("MEM_LIST", repr(mem)))
-        hooks_py = os.path.join(OUT, "hooks.py")
+        hooks_py = os.path.join(self.out_dir, "hooks.py")
         open(hooks_py, "w").write(hooks)
         hook = "import clocksync; clocksync.sync(cpu.GetMachine(), 'blackpill')"
         cmds = ['emulation SetGlobalQuantum "0.0001"', f'mach create "{BOARD}"',
-                f"machine LoadPlatformDescription @{fw(repl)}", f"sysbus LoadELF @{fw(self.elf)}",
-                "cpu VectorTableOffset 0x08000000", f"include @{fw(hooks_py)}",
+                f"machine LoadPlatformDescription {emu.renode_path(repl)}", f"sysbus LoadELF {emu.renode_path(self.elf)}",
+                "cpu VectorTableOffset 0x08000000", f"include {emu.renode_path(hooks_py)}",
                 f'sysbus AddWatchpointHook 0x40023808 DoubleWord Write "{hook}"', 'python "snap()"']
-        with self.lock:
-            self.gen += 1
-            gen = self.gen
-            self.proc = subprocess.Popen([renode, "--disable-gui", "--plain", "--console"], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                         errors="replace", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            options, env = emu.renode_launch_options(self.out_dir)
+            with self.lock:
+                self.gen += 1
+                gen = self.gen
+                self.proc = subprocess.Popen([renode, *options, "--disable-gui", "--plain", "--console"],
+                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            with self.lock:
+                self.status, self.message = "error", f"Could not start Renode: {e}"
+            return
         threading.Thread(target=self._reader, args=(self.proc, gen), daemon=True).start()
         for c in cmds:
             self.send(c)
@@ -227,13 +252,15 @@ class Session:
                 pass
             try:
                 p.wait(3)
-            except Exception:
+            except subprocess.TimeoutExpired:
                 p.kill()
+                p.wait()
 
     def stop(self):
-        self.stop_renode()
-        with self.lock:
-            self.status, self.message = "stopped", "Stopped. Press Run to start again."
+        with self.lifecycle:
+            self.stop_renode()
+            with self.lock:
+                self.status, self.message = "stopped", "Stopped. Press Run to start again."
 
     def send(self, cmd):
         p = self.proc
@@ -327,7 +354,7 @@ class Session:
                 self.uart[u] = (self.uart.get(u, "") + bytes(chars).decode("latin-1"))[-20000:]
             mem = {k: bytes.fromhex(v) for k, v in s.get("mem", {}).items()}
             if "emu_msg" in mem:
-                self.emu_msg = mem["emu_msg"].split(b"\0")[0].decode("latin-1")
+                self.emu_msg = mem["emu_msg"].split(b"\0", 1)[0].decode("utf-8", "replace")
             if "emu_console" in mem:
                 buf, head = mem["emu_console"][:1024], struct.unpack("<I", mem["emu_console"][1024:1028])[0]
                 new = head - self.con_head
@@ -343,7 +370,7 @@ class Session:
                 tasks = []
                 for i in range(n):
                     rec = mem["emu_tasks"][i * 36:(i + 1) * 36]
-                    name = rec[:16].split(b"\0")[0].decode("latin-1")
+                    name = rec[:16].split(b"\0", 1)[0].decode("utf-8", "replace")
                     handle, prio, sw, ticks, last = struct.unpack("<5I", rec[16:36])
                     tasks.append({"name": name, "prio": prio, "switches": sw, "ticks": ticks, "last": last, "running": i == cur})
                 self.tasks = tasks
@@ -476,15 +503,13 @@ def analyze_only(files, labels):
 
 def examples():
     out = []
-    first = ["rtos_timer_two_tasks.c", "your_original_main.c"]
-    files = sorted(glob.glob(os.path.join(EXAMPLES, "*.c")), key=lambda f: (os.path.basename(f) not in first,
-                   first.index(os.path.basename(f)) if os.path.basename(f) in first else 0, os.path.basename(f)))
-    for f in files:
-        head = open(f, encoding="utf-8", errors="replace").read(400)
-        m = re.search(r"EXAMPLE:\s*(.*?)\s*\*/", head, re.S)
-        title = m.group(1) if m else ("Your pasted code, unchanged (has a mistake - see Problems)" if f.endswith("your_original_main.c") else os.path.basename(f))
-        title = re.sub(r";?\s*try:.*$", "", title)
-        out.append({"file": os.path.basename(f), "title": " ".join(title.split())})
+    for f in sorted(glob.glob(os.path.join(EXAMPLES, "*.c"))):
+        with open(f, encoding="utf-8", errors="replace") as source:
+            head = source.read(400)
+        m = re.match(r"\s*/\*\s*EXAMPLE:\s*(.*?)\s*\*/", head, re.S)
+        if m:
+            title = re.sub(r";?\s*try:.*$", "", m.group(1))
+            out.append({"file": os.path.basename(f), "title": " ".join(title.split())})
     return out
 
 
@@ -526,6 +551,19 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def _local_origin(self):
+        port = self.server.server_address[1]
+        suffix = f":{port}" if port != 80 else ""
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) == 1 and hosts[0] in ("127.0.0.1" + suffix, "localhost" + suffix):
+            return "http://" + hosts[0]
+        return None
+
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode()
         self.send_response(code)
@@ -536,6 +574,8 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
+        if not self._local_origin():
+            return self._json({"error": "Use the simulator's local address."}, 403)
         p = self.path
         if p in ("/", "/index.html"):
             b = open(os.path.join(GUI_DIR, "index.html"), "rb").read()
@@ -578,11 +618,14 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/examples":
             self._json(examples())
         elif p.startswith("/api/example?"):
-            m = re.search(r"name=((?:tutorial(?:/|%2F))?[\w\-]+\.c)\b", p)
-            if m:
-                m = re.match(r"(.*)", m.group(1).replace("%2F", "/"))
-            f = os.path.join(EXAMPLES, m.group(1)) if m else ""
-            self._json({"text": open(f, encoding="utf-8").read()} if m and os.path.exists(f) else {"text": ""})
+            name = parse_qs(p.split("?", 1)[1]).get("name", [""])[0]
+            tutorial = re.fullmatch(r"tutorial/[\w-]+\.c", name)
+            if tutorial or any(e["file"] == name for e in examples()):
+                f = os.path.join(EXAMPLES, name)
+                if os.path.isfile(f):
+                    with open(f, encoding="utf-8") as source:
+                        return self._json({"text": source.read()})
+            self._json({"text": ""}, 404)
         elif p == "/api/setup":
             self._json(setup_status())
         elif p == "/api/generated":
@@ -592,9 +635,23 @@ class H(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        origin = self._local_origin()
+        if not origin or self.headers.get_all("Origin", []) != [origin]:
+            return self._json({"error": "Requests must come from the simulator window."}, 403)
+        if self.headers.get_content_type() != "application/json":
+            return self._json({"error": "Expected application/json."}, 415)
         p = self.path
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n <= 0:
+                raise ValueError("Expected a JSON request body.")
+            body = json.loads(self.rfile.read(n))
+            if not isinstance(body, dict):
+                raise ValueError("Expected a JSON object.")
+            if p in ("/api/run", "/api/save", "/api/analyze", "/api/projgen") and "files" in body:
+                validate_source_files(body["files"])
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
         if p == "/api/analyze":
             try:
                 return self._json(analyze_only(body.get("files", {}), body.get("labels", {})))
@@ -614,7 +671,8 @@ class H(BaseHTTPRequestHandler):
                 import traceback
                 return self._json({"files": {}, "notes": [], "errors": [f"Generator error: {e}"], "trace": traceback.format_exc()})
         if p == "/api/run":
-            S.run(body.get("files", {}), body.get("labels", {}))
+            if not S.run(body.get("files", {}), body.get("labels", {})):
+                return self._json({"error": "A build is already in progress."}, 409)
         elif p == "/api/save":
             S.ws.update({k: body[k] for k in ("files", "labels", "active", "circuit", "project") if k in body}); save_workspace(S.ws)
         elif p == "/api/pause":
@@ -630,12 +688,17 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/input":
             S.set_input(body["pin"], body.get("level"))
         elif p == "/api/uart":
-            for ch in body.get("text", "").encode("latin-1", "replace"):
-                S.cmdq.put(f"sysbus.{body.get('uart', 'usart2')} WriteChar {ch}")
+            uart, text = body.get("uart", "usart2"), body.get("text", "")
+            if uart not in ("usart1", "usart2", "usart6") or not isinstance(text, str):
+                return self._json({"error": "Invalid UART or text."}, 400)
+            for ch in text.encode("latin-1", "replace"):
+                S.cmdq.put(f"sysbus.{uart} WriteChar {ch}")
         elif p == "/api/open":
             return self._json(open_dialog(body.get("kind", "file")))
         elif p == "/api/quit":
-            self._json({"ok": True}); S.stop_renode(); os._exit(0)
+            self._json({"ok": True})
+            self.server.shutdown()
+            return
         else:
             return self.send_error(404)
         self._json({"ok": True})
@@ -664,10 +727,14 @@ def main():
     print(f"  compiler: {st['gcc'] or 'NOT FOUND'}\n  renode:   {st['renode'] or 'NOT FOUND'}")
     if "--no-window" not in sys.argv:
         threading.Timer(0.6, open_window, args=(url,)).start()
-    try:
-        srv.serve_forever()
-    finally:
-        S.stop_renode()
+    with srv, tempfile.TemporaryDirectory(prefix="stm32-gui-") as out_dir:
+        S.out_dir = out_dir
+        try:
+            srv.serve_forever()
+        finally:
+            S.stop()
+            if S.builder:
+                S.builder.join()
 
 
 if __name__ == "__main__":

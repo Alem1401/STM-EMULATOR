@@ -11,7 +11,8 @@ STM32 Bluepill / Blackpill emulator front-end for Renode.
 
 Produces build/result.html (animated replay of the LED + every GPIO pin) and a text timeline.
 """
-import argparse, glob, json, os, re, subprocess, sys, webbrowser
+import argparse, glob, json, os, re, subprocess, sys, tempfile, webbrowser
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
@@ -216,9 +217,8 @@ def final_report():
     try:
         if MSG_ADDR:
             raw = bytearray(m.SystemBus.ReadBytes(MSG_ADDR, 160))
-            txt = ''.join(chr(x) for x in raw).split(chr(0))[0]
-            if txt:
-                print('EMUMSG ' + txt)
+            if raw[0]:
+                print('EMUMSG ' + ''.join('%02x' % x for x in raw))
         if OUT_ADDR:
             head = int(m.SystemBus.ReadDoubleWord(OUT_ADDR + 1024))
             raw = list(bytearray(m.SystemBus.ReadBytes(OUT_ADDR, 1024)))
@@ -231,21 +231,53 @@ def final_report():
             print('PINSTATE %s %d %d' % (p, pin, 1 if dev.Connections[pin].IsSet else 0))
     for name, addr in REGS:
         print('REG %s %d' % (name, m.SystemBus.ReadDoubleWord(addr)))
+    print('RUN_COMPLETE')
 print('HOOKS_OK')
 '''
 
 
+class RenodeError(RuntimeError):
+    def __init__(self, message, output=""):
+        super().__init__(message)
+        self.output = output
+
+
+def renode_launch_options(run_dir):
+    scratch = os.path.join(run_dir, "tmp")
+    os.makedirs(scratch, exist_ok=True)
+    env = dict(os.environ, TEMP=scratch, TMP=scratch, TMPDIR=scratch,
+               DOTNET_BUNDLE_EXTRACT_BASE_DIR=scratch)
+    config = os.path.join(run_dir, "renode.config")
+    with open(config, "w", encoding="utf-8") as settings:
+        settings.write(f"[general]\nhistory-path = {fw(os.path.join(run_dir, 'history'))}\n")
+    return ["--config", config], env
+
+
+def renode_path(path):
+    return "@" + fw(os.path.abspath(path)).replace(" ", "\\ ")
+
+
 def run_renode(board, elf, seconds, stimuli, gui, scc_addr, msg_addr=0, out_addr=0):
-    b = BOARDS[board]
     renode = find_tool(RENODE_CANDIDATES)
     if not renode:
-        sys.exit("Renode not found.")
-    os.makedirs(BUILD, exist_ok=True)
+        raise RenodeError("Renode not found.")
+    if gui:
+        # The window outlives this process, so its files stay in the build folder.
+        os.makedirs(BUILD, exist_ok=True)
+        run_dir = tempfile.mkdtemp(prefix="renode-", dir=BUILD)
+        return _run_renode(renode, run_dir, board, elf, seconds, stimuli, gui, msg_addr, out_addr)
+    with tempfile.TemporaryDirectory(prefix="stm32-renode-") as run_dir:
+        return _run_renode(renode, run_dir, board, elf, seconds, stimuli, gui, msg_addr, out_addr)
+
+
+def _run_renode(renode, run_dir, board, elf, seconds, stimuli, gui, msg_addr, out_addr):
+    b = BOARDS[board]
+    options, env = renode_launch_options(run_dir)
     # platform with absolute script paths
-    repl_src = open(os.path.join(HERE, "boards", b["repl"])).read()
+    repl_src = Path(HERE, "boards", b["repl"]).read_text(encoding="utf-8")
     repl_src = re.sub(r'filename: "([^"/\\]+)"', lambda m_: f'filename: "{fw(os.path.join(HERE, "boards", m_.group(1)))}"', repl_src)
-    repl = os.path.join(BUILD, "platform.repl")
-    open(repl, "w").write(repl_src)
+    repl = os.path.join(run_dir, "platform.repl")
+    Path(repl).write_text(repl_src, encoding="utf-8")
     regs = [(f"RCC_EN", b["rcc_en"][0])]
     for p, base in GPIO_BASE[board].items():
         if board == "bluepill":
@@ -255,19 +287,19 @@ def run_renode(board, elf, seconds, stimuli, gui, scc_addr, msg_addr=0, out_addr
     hooks = (HOOKS.replace("PORTS", b["ports"]).replace("COMMON_DIR", repr(fw(os.path.join(HERE, "common"))))
              .replace("BOARD", repr(board))
              .replace("REGS", repr(regs)).replace("MSG_ADDR", str(msg_addr or 0)).replace("OUT_ADDR", str(out_addr or 0)))
-    hooks_py = os.path.join(BUILD, "hooks.py")
-    open(hooks_py, "w").write(hooks)
+    hooks_py = os.path.join(run_dir, "hooks.py")
+    Path(hooks_py).write_text(hooks, encoding="utf-8")
 
     L = [f'mach create "{board}"',
-         f"machine LoadPlatformDescription @{fw(repl)}",
+         f"machine LoadPlatformDescription {renode_path(repl)}",
          f"nvic Frequency {b['reset_hz']}",
          f"cpu PerformanceInMips {b['reset_hz'] // 1_000_000}",
-         f"sysbus LoadELF @{fw(elf)}",
+         f"sysbus LoadELF {renode_path(elf)}",
          "cpu VectorTableOffset 0x08000000"]
     if gui:
         L += ["logLevel -1 gpioPortC.UserLED", "showAnalyzer sysbus.usart1", "showAnalyzer sysbus.usart2", "start"]
     else:
-        L += [f"include @{fw(hooks_py)}"]
+        L += [f"include {renode_path(hooks_py)}"]
         cfgr = 0x40023808 if board == "blackpill" else 0x40021004
         hook = (f"import clocksync; c = clocksync.sync(cpu.GetMachine(), '{board}'); "
                 "print('CLOCK %.4f %d' % (cpu.GetMachine().ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, c[1])) if c else None")
@@ -289,16 +321,32 @@ def run_renode(board, elf, seconds, stimuli, gui, scc_addr, msg_addr=0, out_addr
                 if abs(t - mark) < 1e-9:
                     L.append(f"gpioPort{port} OnGPIO {pin} {'true' if v else 'false'}")
         L += ['python "final_report()"', "quit"]
-    resc = os.path.join(BUILD, "run.resc")
-    open(resc, "w").write("\n".join(L) + "\n")
+    resc = os.path.join(run_dir, "run.resc")
+    Path(resc).write_text("\n".join(L) + "\n", encoding="utf-8")
+    launch = [renode, *options, "--execute", f"include {renode_path(resc)}"]
     if gui:
         print("== Opening Renode window (LED changes are printed in the log window). Close it to stop.")
-        subprocess.Popen([renode, resc])
+        subprocess.Popen(launch, env=env)
         sys.exit(0)
-    print(f"== Emulating {seconds} s of {b['title']} in Renode ...")
-    r = subprocess.run([renode, "--disable-gui", "--plain", "--console", resc], stdin=subprocess.DEVNULL,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-    return r.stdout + r.stderr
+    print(f"== Emulating {seconds} s of {b['title']} in Renode ...", file=sys.stderr)
+    try:
+        r = subprocess.run([*launch, "--disable-gui", "--plain", "--console"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+                           env=env)
+    except subprocess.TimeoutExpired as e:
+        output = ((e.stdout or b"") + (e.stderr or b"")).decode("utf-8", "replace")
+        raise RenodeError("Renode timed out.", output) from e
+    except OSError as e:
+        raise RenodeError(f"Could not start Renode: {e}") from e
+    output = r.stdout + r.stderr
+    if r.returncode:
+        raise RenodeError(f"Renode exited with code {r.returncode}.", output)
+    lines = r.stdout.splitlines()
+    if ("HOOKS_OK" not in lines or not any(re.fullmatch(r"FINALPC \d+", line) for line in lines)
+            or "RUN_COMPLETE" not in lines
+            or "There was an error executing command" in output):
+        raise RenodeError("Renode did not complete the simulation.", output)
+    return output
 
 
 def parse_stimuli(board, presses, sets):
@@ -475,11 +523,17 @@ def main():
         elf = build(a.board, srcs, a.defs)
     syms, allsyms = symbols(elf)
     stimuli = parse_stimuli(a.board, a.press, a.set)
-    out = run_renode(a.board, elf, a.seconds, stimuli, a.gui, allsyms.get("SystemCoreClock"))
-    open(os.path.join(BUILD, "renode_log.txt"), "w", encoding="utf-8").write(out)
-    if "HOOKS_OK" not in out:
-        print(out[-3000:])
-        sys.exit("== Renode did not start correctly (log above, full log in build/renode_log.txt)")
+    os.makedirs(BUILD, exist_ok=True)
+    log_path = os.path.join(BUILD, "renode_log.txt")
+    try:
+        out = run_renode(a.board, elf, a.seconds, stimuli, a.gui, allsyms.get("SystemCoreClock"))
+    except RenodeError as e:
+        with open(log_path, "w", encoding="utf-8") as log:
+            log.write(e.output)
+        print(e.output[-3000:])
+        sys.exit(f"== {e} Full log: {log_path}")
+    with open(log_path, "w", encoding="utf-8") as log:
+        log.write(out)
     res = analyse(a.board, out, a.seconds, stimuli, syms)
     print_timeline(res)
     b = BOARDS[a.board]
