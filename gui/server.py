@@ -602,10 +602,11 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif p in ("/circuit.js", "/configurator.js", "/tutorial.js", "/tutorial_widgets.js"):
+        elif p in ("/studio.css", "/studio.js", "/scope.js", "/circuit.js", "/configurator.js", "/tutorial.js", "/tutorial_widgets.js"):
             b = open(os.path.join(GUI_DIR, p[1:]), "rb").read()
             self.send_response(200)
-            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            mime = "text/css" if p.endswith(".css") else "text/javascript"
+            self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()

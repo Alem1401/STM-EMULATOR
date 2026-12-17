@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>STM32 Simulator · STM32F401CCU6</title>
 <style>
   :root { --bg:#0d0f13; --panel:#151920; --panel2:#11141a; --line:#262c37; --text:#e4e7ee; --dim:#8b95a7; --accent:#5aa9ff;
@@ -128,46 +129,67 @@
   kbd { background:#262c37; border:1px solid #3a4252; border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:11px; }
   .badge { font-size:11px; padding:1px 6px; border-radius:8px; background:#2c3444; }
 </style>
+<link rel="stylesheet" href="/studio.css">
 </head>
 <body>
 <div id="app">
 <header>
-  <span class="brand">⚡ STM32 Simulator</span><span class="chip">STM32F401CCU6 · Blackpill</span>
-  <span class="sep"></span>
-  <button class="run" id="brun" title="Build and run (Ctrl+Enter)">▶ Run</button>
-  <button id="bpause" disabled>⏸ Pause</button>
-  <button id="brestart" disabled title="Start the same program again from reset">⟲ Restart</button>
-  <button id="bstop" disabled>■ Stop</button>
-  <label class="mut">Speed <select id="speed">
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M6 19h6V10h7v16h6v-9h5" fill="none" stroke="#091c1c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg><strong>STM32</strong> Simulator</div>
+  <nav>
+    <button id="bnew" data-icon="new" title="New project">New project</button>
+    <button id="bopen" data-icon="folder" title="Open files or project">Open</button>
+    <button id="bex" data-icon="layers" title="Examples">Examples</button>
+    <button id="btut" data-icon="book" title="Interactive tutorial">Tutorial</button>
+  </nav>
+  <div class="transport">
+    <button class="run" id="brun" data-icon="play" title="Build and run (Ctrl+Enter)">Run</button>
+    <button id="bpause" disabled data-icon="pause" title="Pause"></button>
+    <button id="brestart" disabled data-icon="restart" title="Restart from reset"></button>
+    <button id="bstop" disabled data-icon="stop" title="Stop"></button>
+    <select aria-label="Simulation speed" id="speed">
     <option value="0.05">0.05×</option><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
-    <option value="1">1× real</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="0">max</option></select></label>
-  <span class="pill idle" id="status">idle</span>
-  <span id="clock">0.000 s</span>
-  <span class="grow"></span>
-  <button id="bnew" title="Start a new project with the configurator (like STM32CubeMX)">🆕 New project</button>
-  <button id="bcfg" title="Change pins / clock / timers / UART / FreeRTOS and regenerate (keeps your USER CODE)">🛠 Configure</button>
-  <button id="bpaste" title="Replace main.c with the text on your clipboard">📋 Paste main.c</button>
-  <button id="bopen">📂 Open ▾</button>
-  <button id="bex">📚 Examples ▾</button>
-  <button id="btut" title="Step-by-step tutorial with interactive examples">📖 Tutorial</button>
-  <button id="bsetup">⚙ Setup</button>
-  <button id="bhelp">❓ Help</button>
+    <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="0">max</option></select>
+  </div>
+  <div class="utilities">
+    <button id="bsetup" data-icon="settings" title="Setup"></button>
+    <button id="bhelp" data-icon="help" title="Help"></button>
+  </div>
 </header>
-<div id="msgbar"></div>
 <main>
   <section class="left">
-    <div class="tabs" id="ftabs"></div>
+    <div class="filebar">
+      <div class="tabs" id="ftabs"></div>
+      <button id="symbols" title="Jump to function (Ctrl+Shift+O)" data-icon="gen"></button>
+      <button id="bpaste" title="Paste main.c" data-icon="paste"></button>
+      <button id="findButton" title="Find in file (Ctrl+F)" data-icon="search"></button>
+      <button id="saveButton" title="Save (Ctrl+S)" data-icon="save"></button>
+    </div>
+    <div id="findbar" hidden>
+      <input type="text" id="query" placeholder="Find in file" aria-label="Find in file">
+      <span id="matches"></span>
+      <button id="prevMatch" title="Previous match" data-icon="up"></button>
+      <button id="nextMatch" title="Next match" data-icon="down"></button>
+      <button id="closeFind" title="Close search" data-icon="close"></button>
+    </div>
     <div class="editor">
       <div id="drop">Drop .c / .h files here</div>
-      <div class="gutter" id="gutter"></div>
+      <div class="gutter" aria-hidden="true" id="gutter"></div>
       <div class="codewrap"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" wrap="off"></textarea><div id="ac"></div><div id="sighint"></div></div>
     </div>
-    <div id="problems"><div class="ph"><span>Problems</span><span id="probsum" class="mut"></span></div><div id="plist"></div></div>
+    <div id="problems">
+      <button id="problemToggle" class="ph" aria-expanded="true"><span data-icon="alert">Problems</span><span id="probsum"></span><span class="grow"></span><span data-icon="down"></span></button>
+      <div id="plist"></div>
+    </div>
   </section>
   <div id="split"></div>
   <section class="right">
     <div class="boardpanel">
-      <div class="bptabs"><div class="bptab on" data-v="circuit">🔌 Circuit (wire LEDs, buttons…)</div><div class="bptab" data-v="pinout">🧩 Chip pinout</div></div>
+      <div class="bptabs">
+        <button class="bptab on" data-v="circuit" data-icon="circuit">Circuit</button>
+        <button class="bptab" data-v="pinout" data-icon="chip">Pinout</button>
+        <span class="grow"></span>
+        <button id="bcfg" data-icon="sliders" title="Configure pins, clocks, peripherals and FreeRTOS">Configure pins</button>
+      </div>
       <div id="circuitview"></div>
       <div id="pinoutview" style="display:none">
       <div id="chipwrap"><svg id="chip" viewBox="0 0 560 560" width="100%"></svg>
@@ -188,13 +210,26 @@
       <div id="stuck"></div>
     </div>
     <div id="hsplit" title="Drag to resize"></div>
+    <section class="instruments">
     <div class="ptabs" id="ptabs"></div>
     <div class="pbody" id="pbody"></div>
+    </section>
   </section>
 </main>
+<footer>
+  <span id="status" class="pill idle">Idle</span>
+  <span id="clock">0.000 s</span>
+  <span id="msgbar" role="status"></span>
+  <span class="grow"></span>
+  <span id="cursor"></span>
+  <span data-icon="chip" class="device">STM32F401CCU6</span>
+  <span id="sysclk"></span>
+</footer>
 </div>
 <div id="tip"></div>
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<script src="/studio.js"></script>
+<script src="/scope.js"></script>
 <script src="/circuit.js"></script>
 <script src="/configurator.js"></script>
 <script src="/tutorial_widgets.js"></script>
@@ -215,7 +250,7 @@ let since = 0, gen = -1, ptab = "signals", dirty = false, lastBuildKey = "";
 // ======================= editor =======================
 const code = $("code"), hl = $("hl"), gut = $("gutter");
 const KW = /\b(void|int|char|float|double|unsigned|signed|static|const|volatile|struct|enum|union|typedef|return|if|else|for|while|do|switch|case|break|continue|default|sizeof|extern|inline|goto|bool|true|false|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|size_t)\b/y;
-const TOK = /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(^[ \t]*#[ \t]*\w+)|\b(0x[0-9a-fA-F]+[uUlL]*|\d+(?:\.\d+)?[uUlLfF]*)\b|\b([A-Za-z_]\w*)\b/gm;
+const TOK = /(\/\*[\s\S]*?(?:\*\/|(?![\s\S]))|\/\/[^\n]*)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(^[ \t]*#[ \t]*\w+)|\b(0x[0-9a-fA-F]+[uUlL]*|\d+(?:\.\d+)?[uUlLfF]*)\b|\b([A-Za-z_]\w*)\b/gm;
 function highlight(src, marks) {
   const toks = []; let last = 0, m;
   TOK.lastIndex = 0;
@@ -249,7 +284,7 @@ function render() {
   hl.innerHTML = highlight(src, mk);
   const n = src.split("\n").length;
   let g = ""; for (let i = 1; i <= n + 1; i++) g += `<div class="${mk[i] || ""}">${i <= n ? i : ""}</div>`;
-  gut.innerHTML = g; syncScroll();
+  gut.innerHTML = g; syncScroll(); updateCursor();
 }
 function syncScroll() { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; gut.scrollTop = code.scrollTop; }
 code.addEventListener("scroll", syncScroll);
@@ -345,9 +380,11 @@ code.addEventListener("scroll", () => { if (AC.open) acRender(); });
 // ======================= file tabs =======================
 function renderTabs() {
   const names = Object.keys(W.files);
-  $("ftabs").innerHTML = names.map(n => `<div class="tab ${n === W.active ? "on" : ""}" data-f="${esc(n)}">📄 ${esc(n)}${names.length > 1 ? ` <span class="x" data-x="${esc(n)}">✕</span>` : ""}</div>`).join("")
-    + `<div class="tab add" id="addf" title="Add another file (e.g. stm32f4xx_it.c, main.h, freertos.c)">＋ file</div>`;
+  $("ftabs").innerHTML = names.map(n => `<div class="tab ${n === W.active ? "on" : ""}" data-f="${esc(n)}"><span class="filetype">${n.endsWith(".h") ? "H" : "C"}</span>${esc(n)}${names.length > 1 ? ` <span class="x" data-x="${esc(n)}">✕</span>` : ""}</div>`).join("")
+    + `<div class="tab add" id="addf" title="Add another file (e.g. stm32f4xx_it.c, main.h, freertos.c)" aria-label="Add file">+</div>`;
   $("ftabs").querySelectorAll("[data-f]").forEach(t => t.onclick = e => { if (e.target.dataset.x) { removeFile(e.target.dataset.x); return; } switchFile(t.dataset.f); });
+  $("ftabs").querySelector(".on")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  $("findbar").hidden = true;
   $("addf").onclick = () => { const n = prompt("File name (e.g. freertos.c, main.h, stm32f4xx_it.c):"); if (n && /^[\w.\-]+\.(c|h)$/.test(n)) { W.files[n] = W.files[n] || ""; switchFile(n); scheduleAnalyze(); } };
 }
 function switchFile(n) { W.files[W.active] = code.value; W.active = n; code.value = W.files[n] || ""; renderTabs(); render(); code.scrollTop = 0; }
@@ -359,7 +396,13 @@ function setFiles(files, keepLabels) {
   if (!keepLabels) W.labels = {};
   code.value = W.files[W.active]; renderTabs(); render(); analyzeNow(); save();
 }
-function save() { W.files[W.active] = code.value; post("/api/save", {files:W.files, labels:W.labels, active:W.active}); dirty = false; }
+async function save() {
+  W.files[W.active] = code.value;
+  const result = await post("/api/save", {files:W.files, labels:W.labels, active:W.active});
+  if (result.error) { notifyEditor(result.error); return false; }
+  dirty = false;
+  return true;
+}
 
 // drag & drop
 const ed = document.querySelector(".editor");
@@ -406,8 +449,10 @@ function problems() {
 function renderProblems() {
   const ps = problems();
   const ne = ps.filter(p => p.sev === "error").length, nw = ps.filter(p => p.sev === "warn").length;
-  $("probsum").innerHTML = `${ne ? `<span class="bad">${ne} error${ne>1?"s":""}</span>` : `<span class="ok">no errors</span>`} · ${nw} warning${nw!==1?"s":""}`;
-  const list = ps.length ? ps : [{sev:"ok", msg:"No problems found in the code. Press ▶ Run (Ctrl+Enter)."}];
+  $("probsum").innerHTML = `<span class="${ne ? "bad" : ""}">${icon("error")}${ne}</span><span class="${nw ? "wrn" : ""}">${icon("warning")}${nw}</span>`;
+  if (ne && !$("problems").dataset.errors) setProblemPanel(true);
+  $("problems").dataset.errors = ne || "";
+  const list = ps.length ? ps : [{sev:"ok", msg:"No problems detected"}];
   $("plist").innerHTML = list.map((p, i) => `<div class="prob ${p.sev}" data-i="${i}">
       ${p.line ? `<span class="where">${esc(p.file || "")}:${p.line}</span>` : ""}${esc(p.msg).replace(/`([^`]+)`/g, "<code>$1</code>")}
       ${p.code ? `<div class="hint"><code>${esc(p.code)}</code></div>` : ""}
@@ -469,9 +514,14 @@ function pinLabel(k, p) {
   return lab ? `${s} [${lab}]` : s;
 }
 function showTip(e, k) {
-  const p = live() ? S.pins[k] : AN && AN.analysis.pins[k]; if (!p) return;
+  const p = live() ? S.pins[k] : AN && AN.analysis.pins[k];
   const t = $("tip"); t.style.display = "block"; t.style.left = (e.clientX + 14) + "px"; t.style.top = (e.clientY + 10) + "px";
-  if (!live()) { t.innerHTML = `<b>P${k}</b> ${esc(labelOf(k) || "")}<br>from code: ${esc(p.mode)}, pull ${esc(p.pull)}<br><span class="mut">line ${p.line} · press Run to see it live</span>`; return; }
+  if (!live() || !p) {
+    t.innerHTML = `<b>P${k}</b> ${esc(labelOf(k) || "")}` +
+      (p ? `<br>from code: ${esc(p.mode)}, pull ${esc(p.pull)} · line ${p.line}` : "") +
+      '<br>Use <b class="ok">Configure pins</b> to assign a function.';
+    return;
+  }
   let s = `<b>P${k}</b> ${esc(labelOf(k) || "")} — ${p.mode}${p.mode === "alternate" ? " AF" + p.af + (p.afname ? " (" + p.afname + ")" : "") : ""}<br>level: <b>${p.level ? "HIGH" : "LOW"}</b> · pull: ${p.pull}`;
   if (isPwm(p)) s += `<br>PWM duty ≈ ${(p.duty*100).toFixed(1)}% · f ≈ ${fmtHz(pinFreq(k))}`;
   if (p.mode === "input") s += `<br><span class="mut">click: toggle · right-click: release</span>`;
@@ -546,10 +596,10 @@ keyEl.addEventListener("mousedown", () => { keyEl.classList.add("down", "held");
 window.addEventListener("mouseup", () => { if (keyEl.classList.contains("held")) { keyEl.classList.remove("down", "held"); post("/api/input", {pin:"A0", level:null}); } });
 
 // ======================= bottom panels =======================
-const PTABS = [["signals", "📈 Signals"], ["timers", "⏱ Timers & clocks"], ["rtos", "🧵 FreeRTOS"], ["console", "💬 Console"], ["check", "🔎 Code check"], ["gen", "🧩 Generated files"], ["log", "📝 Log"]];
+const PTABS = [["signals", "Signals"], ["timers", "Timers"], ["rtos", "FreeRTOS"], ["console", "Console"], ["check", "Code check"], ["gen", "Generated"], ["log", "Log"]];
 function renderPtabs() {
   const cnt = {console: S && (S.console || Object.values(S.uart || {}).join("")).length ? "•" : "", rtos: S && S.tasks && S.tasks.length ? S.tasks.length : ""};
-  const html = PTABS.map(([k, n]) => `<div class="ptab ${k === ptab ? "on" : ""}" data-k="${k}">${n}${cnt[k] ? `<span class="cnt">${cnt[k]}</span>` : ""}</div>`).join("");
+  const html = PTABS.map(([k, n]) => `<div class="ptab ${k === ptab ? "on" : ""}" data-k="${k}">${icon(k)}${n}${cnt[k] ? `<span class="cnt">${cnt[k]}</span>` : ""}</div>`).join("");
   if (html === renderPtabs.last) return;
   renderPtabs.last = html;
   $("ptabs").innerHTML = html;
@@ -559,7 +609,10 @@ let genSel = null, panelBuilt = "";
 function renderPanel(force) {
   const P = $("pbody");
   if (ptab === "signals") {
-    if (panelBuilt !== "signals") { P.innerHTML = `<div class="row"><span class="mut">Window</span><select id="lawin"><option value="20">20 ms</option><option value="100">100 ms</option><option value="500">500 ms</option><option value="1000">1 s</option><option value="2000" selected>2 s</option><option value="5000">5 s</option><option value="10000">10 s</option></select><span class="mut">· emulated time · pins that the program uses</span></div><canvas id="la"></canvas>`; panelBuilt = "signals"; $("lawin").onchange = drawLA; }
+    if (panelBuilt !== "signals") {
+      panelBuilt = "signals";
+      initScope(P);
+    }
     drawLA(); return;
   }
   panelBuilt = ptab;
@@ -651,52 +704,25 @@ function fillConsole() {
 }
 
 // ---- logic analyzer
-const edges = {}, lastLevel = {};
+const edges = {};
 function pinFreq(k) { const e = edges[k]; if (!e || e.length < 3) return 0; const n = Math.min(e.length - 1, 200), dt = e[e.length-1][0] - e[e.length-1-n][0]; return dt > 0 ? n / 2 / (dt / 1000) : 0; }
 function addEdges(list) {
   for (const [, k, t, v] of list) (edges[k] = edges[k] || []).push([t, v]);
-  for (const k in edges) { const e = edges[k]; let i = 0; while (i < e.length - 1 && e[i + 1][0] < S.t - 11000) i++; if (i) { lastLevel[k] = e[i - 1] ? e[i - 1][1] : lastLevel[k]; e.splice(0, i); } if (e.length > 30000) e.splice(0, e.length - 30000); }
+  for (const k in edges) { const e = edges[k]; let i = 0; while (i < e.length - 1 && e[i + 1][0] < S.t - 11000) i++; if (i) e.splice(0, i); if (e.length > 30000) e.splice(0, e.length - 30000); }
 }
-function drawLA() {
-  const cv = $("la"); if (!cv || !S || !S.pins) return;
-  const ctx = cv.getContext("2d"), win = +$("lawin").value, tNow = S.t, t0 = tNow - win;
-  let names = sortPins(Object.keys(S.pins).filter(k => k !== "A13" && k !== "A14" && (!isDefault(k, S.pins[k]) || (edges[k] && edges[k].length)) && S.pins[k].mode !== "analog"));
-  const rowH = 26, W_ = cv.parentElement.clientWidth - 2, H = Math.max(60, names.length * rowH + 22);
-  cv.width = W_ * devicePixelRatio; cv.height = H * devicePixelRatio; cv.style.width = W_ + "px"; cv.style.height = H + "px";
-  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); ctx.clearRect(0, 0, W_, H);
-  const L = 70, R = W_ - 8, X = t => L + (t - t0) / win * (R - L);
-  ctx.font = "11px Consolas, monospace"; ctx.textBaseline = "middle"; ctx.strokeStyle = "#1c2029";
-  for (let i = 0; i <= 10; i++) { const x = L + (R - L) * i / 10; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke(); }
-  ctx.fillStyle = "#6c7586"; ctx.fillText(`${(t0/1000).toFixed(3)} s`, L, H - 7); ctx.textAlign = "right"; ctx.fillText(`${(tNow/1000).toFixed(3)} s`, R, H - 7); ctx.textAlign = "left";
-  if (!names.length) { ctx.fillText(S.ready ? "No pin activity yet." : "Press ▶ Run to see the signals.", L + 10, 20); return; }
-  names.forEach((k, i) => {
-    const y0 = 6 + i * rowH, hi = y0 + 3, lo = y0 + rowH - 9, p = S.pins[k];
-    const col = p.mode === "input" ? "#52d0a0" : p.mode === "alternate" ? "#c58bff" : k === "C13" ? "#3d9bff" : "#ffd54a";
-    ctx.fillStyle = col; ctx.fillText("P" + k + (labelOf(k) ? " " + labelOf(k).slice(0, 5) : ""), 4, (hi + lo) / 2);
-    const e = edges[k] || [];
-    let v = lastLevel[k] != null ? lastLevel[k] : (e.length ? 1 - e[0][1] : p.level), j = 0;
-    while (j < e.length && e[j][0] <= t0) { v = e[j][1]; j++; }
-    ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(L, v ? hi : lo);
-    let lastX = -1, dense = 0;
-    for (; j < e.length && e[j][0] <= tNow; j++) { const x = X(e[j][0]); if (x - lastX < 0.7) { dense++; v = e[j][1]; continue; } ctx.lineTo(x, v ? hi : lo); ctx.lineTo(x, e[j][1] ? hi : lo); v = e[j][1]; lastX = x; }
-    if (!e.length || e[e.length-1][0] < t0) v = p.mode === "input" ? p.level : (e.length ? e[e.length-1][1] : p.level);
-    ctx.lineTo(R, v ? hi : lo); ctx.stroke(); ctx.lineWidth = 1;
-    if (dense > 50) { ctx.fillStyle = col + "33"; ctx.fillRect(L, hi, R - L, lo - hi); }
-  });
-}
-
 // ======================= polling =======================
 async function poll() {
   try {
     S = await (await fetch(`/api/state?since=${since}`)).json();
-    if (S.gen !== gen) { gen = S.gen; for (const k in edges) delete edges[k]; for (const k in lastLevel) delete lastLevel[k]; }
+    if (S.gen !== gen) { gen = S.gen; for (const k in edges) delete edges[k]; }
     since = S.seq; addEdges(S.edges);
     const st = S.status === "running" && !S.running ? "paused" : S.status;
     $("status").className = "pill " + st; $("status").textContent = st === "running" && S.func ? `running · ${S.func}()` : st;
     $("clock").textContent = (S.t / 1000).toFixed(3) + " s";
-    if (Date.now() < flashMsg.until) $("msgbar").textContent = flashMsg.text; else $("msgbar").textContent = S.message || (S.ready ? "Running. Change the code and press Run again to restart with the new code." : "");
+    if (Date.now() < flashMsg.until) $("msgbar").textContent = flashMsg.text; else $("msgbar").textContent = st === "idle" ? "Ready to build" : st === "paused" ? "Simulation paused" : S.message || (S.ready ? "Running" : "");
     const active = S.ready || S.status === "starting";
-    $("bpause").disabled = !S.ready; $("bpause").textContent = S.running ? "⏸ Pause" : "▶ Resume";
+    $("bpause").disabled = !S.ready;
+    updateControls(st);
     $("brestart").disabled = !(S.ready || S.status === "stopped" || (S.status === "error" && S.build && S.build.ok));
     $("bstop").disabled = !active;
     if (document.activeElement !== $("speed")) $("speed").value = String(S.speed);
@@ -710,9 +736,10 @@ let lastSig = "", flashMsg = {until: 0, text: ""};
 
 // ======================= buttons =======================
 function run() {
+  if ($("brun").disabled) return;
   W.files[W.active] = code.value; lastBuildKey = JSON.stringify(W.files);
   for (const k in edges) delete edges[k];
-  post("/api/run", {files:W.files, labels:W.labels}); dirty = false;
+  post("/api/run", {files:W.files, labels:W.labels}).then(r => { if (r.error) notifyEditor(r.error); else dirty = false; });
 }
 $("brun").onclick = run;
 $("bpause").onclick = () => post(S && S.running ? "/api/pause" : "/api/resume");
@@ -721,7 +748,7 @@ $("bstop").onclick = () => post("/api/stop");
 $("speed").onchange = e => post("/api/speed", {speed:+e.target.value});
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); run(); }
-  if (e.ctrlKey && (e.key === "s" || e.key === "S")) { e.preventDefault(); save(); $("msgbar").textContent = "Saved."; }
+  if (e.ctrlKey && (e.key === "s" || e.key === "S")) { e.preventDefault(); $("saveButton").click(); }
   if (e.key === "Escape") closeMenus();
 });
 $("bpaste").onclick = async () => {
@@ -732,13 +759,14 @@ $("bpaste").onclick = async () => {
 function closeMenus() { document.querySelectorAll(".menu").forEach(m => m.remove()); }
 function menu(btn, items) {
   closeMenus(); const m = document.createElement("div"); m.className = "menu";
-  const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.style.right = (innerWidth - r.right) + "px";
+  const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 5) + "px";
   m.innerHTML = items.map((it, i) => `<div data-i="${i}">${it.html}</div>`).join(""); document.body.appendChild(m);
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
   m.querySelectorAll("[data-i]").forEach(d => d.onclick = () => { closeMenus(); items[+d.dataset.i].go(); });
   setTimeout(() => document.addEventListener("click", closeMenus, {once:true}), 0);
 }
 $("bopen").onclick = () => menu($("bopen"), [
-  {html:"📄 Open .c / .h file(s)…<small>e.g. Core/Src/main.c from your CubeIDE project</small>", go: async () => { const r = await post("/api/open", {kind:"file"}); if (r.files && Object.keys(r.files).length) { const fs = r.files; if (Object.keys(fs).length === 1) { W.files["main.c"] = Object.values(fs)[0]; switchFile("main.c"); code.value = W.files["main.c"]; render(); analyzeNow(); save(); } else setFiles(fs); } }},
+  {html:"📄 Open .c / .h file(s)…<small>e.g. Core/Src/main.c from your CubeIDE project</small>", go: async () => { const r = await post("/api/open", {kind:"file"}); if (r.files && Object.keys(r.files).length) { const fs = r.files; if (Object.keys(fs).length === 1) { W.files["main.c"] = Object.values(fs)[0]; W.active = "main.c"; renderTabs(); code.value = W.files["main.c"]; render(); analyzeNow(); save(); } else setFiles(fs); } }},
   {html:"📁 Open whole CubeIDE project…<small>loads Core/Src/*.c and Core/Inc/*.h (uses your own it.c, msp.c, main.h)</small>", go: async () => { const r = await post("/api/open", {kind:"project"}); if (r.files && Object.keys(r.files).length) setFiles(r.files); else if (r.name !== undefined && r.name) alert("No Core/Src/*.c found in that folder."); }},
   {html:"🗒 New empty main.c", go: () => { if (confirm("Replace the code with an empty main.c?")) setFiles({"main.c": "/* paste your main.c here */\n"}); }},
 ]);
@@ -759,6 +787,9 @@ $("bhelp").onclick = () => modal(`<h2>How to use the STM32 Simulator</h2>
   <li>The chip is an <b>STM32F401CCU6</b> (Blackpill). On-board LED = <b>PC13, lights when LOW</b>. KEY = PA0 to GND (needs GPIO_PULLUP).</li>
   <li>If the program crashes or calls Error_Handler(), a red box tells you where.</li>
   <li><b>1× speed</b> = real time. Use 0.1× to watch fast things, or max to skip ahead.</li>
+  <li>Use <kbd>Ctrl+F</kbd> to find text in the active file or <kbd>Ctrl+Shift+O</kbd> to jump to a function.</li>
+  <li>Click two pins to connect a wire. Drag parts to move them, press <kbd>R</kbd> to rotate or <kbd>Delete</kbd> to remove a selection. Scroll to zoom, drag the grid to pan.</li>
+  <li>Pause the simulation and move the cursor over Signals to inspect the pin levels at a specific time.</li>
   <li>Your code and pin labels are saved automatically (<kbd>Ctrl</kbd>+<kbd>S</kbd> also saves).</li>
   <li>Not simulated: ADC values, I2C/SPI devices, DMA. Busy-wait loops <code>for(i=0;i&lt;100000;i++)</code> run at roughly the right speed; HAL_Delay/timers are exact.</li></ul>`);
 $("bsetup").onclick = async () => {
@@ -771,7 +802,7 @@ $("bsetup").onclick = async () => {
     <p class="mut">${s.ok ? "Everything is ready." : "Install the missing parts, then close and restart START SIMULATOR.bat."}</p>`);
 };
 // split drag
-$("split").onmousedown = e => { e.preventDefault(); const mv = ev => { const w = Math.min(Math.max(ev.clientX, 380), innerWidth - 480); document.querySelector("main").style.gridTemplateColumns = `${w}px 6px 1fr`; }; const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); drawLA(); }; addEventListener("mousemove", mv); addEventListener("mouseup", up); };
+$("split").onmousedown = e => { e.preventDefault(); const mv = ev => { const w = Math.min(Math.max(ev.clientX, 380), innerWidth - 480); document.querySelector("main").style.gridTemplateColumns = `${100*w/innerWidth}% 9px minmax(0,1fr)`; }; const up = () => { removeEventListener("mousemove", mv); removeEventListener("mouseup", up); drawLA(); }; addEventListener("mousemove", mv); addEventListener("mouseup", up); };
 window.addEventListener("resize", () => panelBuilt === "signals" && drawLA());
 window.addEventListener("beforeunload", () => { if (dirty) navigator.sendBeacon && save(); });
 
@@ -818,10 +849,20 @@ Circuit.init($("circuitview"), {post, save: c => { W.circuit = c; post("/api/sav
 
 // ======================= start =======================
 (async () => {
+  initStudio();
   buildChip();
   W = await (await fetch("/api/workspace")).json();
   W.labels = W.labels || {}; W.active = W.files[W.active] !== undefined ? W.active : Object.keys(W.files)[0];
   code.value = W.files[W.active]; renderTabs(); render(); renderPtabs(); renderPanel(true); analyzeNow();
+  if (W.active === "main.c" && code.value.startsWith("/* EXAMPLE:")) {
+    const entry = code.value.search(/^int main\(void\)\s*\{/m);
+    if (entry >= 0) {
+      code.setSelectionRange(entry, entry);
+      code.scrollTop = Math.max(0, (code.value.slice(0, entry).split("\n").length - 1) * 19 + 8);
+      syncScroll();
+      updateCursor();
+    }
+  }
   Circuit.load(W.circuit); showBView(bview); poll();
 })();
 </script>

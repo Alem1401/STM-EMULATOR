@@ -41,39 +41,110 @@ const Circuit = (() => {
     const [dx, dy] = rot(LIB[p.type].terms[t], p.rot || 0); return [p.x + dx, p.y + dy];
   }
   function toWorld(ev) { const r = svg.getBoundingClientRect(); return [(ev.clientX - r.left) / view.k + view.x, (ev.clientY - r.top) / view.k + view.y]; }
-  function applyView() { const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return; svg.setAttribute("viewBox", `${view.x} ${view.y} ${r.width / view.k} ${r.height / view.k}`); }
+  function applyView() { const r = svg.getBoundingClientRect(); if (!r.width || !r.height) return; document.getElementById("zoomValue").textContent = Math.round(view.k*100)+"%"; svg.setAttribute("viewBox", `${view.x} ${view.y} ${r.width / view.k} ${r.height / view.k}`); }
 
   // ---------------- drawing ----------------
   function drawBoard() {
     gBoard.innerHTML = "";
-    el("rect", {x: BX, y: BY, width: BW, height: BH, rx: 8, fill: "#17181c", stroke: "#000"}, gBoard);
-    el("rect", {x: BX - 14, y: BY + BH / 2 - 22, width: 30, height: 44, rx: 4, fill: "#b9bcc4", stroke: "#777"}, gBoard);    // USB-C
-    el("text", {x: BX + 1, y: BY + BH / 2 + 34, fill: "#8a8f99", "font-size": 9, "text-anchor": "middle"}, gBoard).textContent = "USB";
-    el("rect", {x: BX + 150, y: BY + 45, width: 60, height: 60, rx: 3, fill: "#2b2d33", stroke: "#444"}, gBoard);
-    el("text", {x: BX + 180, y: BY + 73, fill: "#9aa0ab", "font-size": 9, "text-anchor": "middle"}, gBoard).textContent = "STM32";
-    el("text", {x: BX + 180, y: BY + 85, fill: "#9aa0ab", "font-size": 8, "text-anchor": "middle"}, gBoard).textContent = "F401CCU6";
-    el("text", {x: BX + 300, y: BY + 80, fill: "#5b6070", "font-size": 13, "font-weight": 700, "text-anchor": "middle"}, gBoard).textContent = "Blackpill";
-    // on-board LEDs and buttons
-    el("rect", {x: BX + 70, y: BY + 50, width: 12, height: 8, rx: 2, fill: "#ff3b3b", filter: "url(#glow)"}, gBoard);
-    el("text", {x: BX + 76, y: BY + 70, fill: "#8a8f99", "font-size": 8, "text-anchor": "middle"}, gBoard).textContent = "PWR";
-    el("rect", {x: BX + 95, y: BY + 50, width: 12, height: 8, rx: 2, fill: "#24314a", id: "cb-pc13"}, gBoard);
-    el("text", {x: BX + 101, y: BY + 70, fill: "#8a8f99", "font-size": 8, "text-anchor": "middle"}, gBoard).textContent = "PC13";
-    const key = el("g", {style: "cursor:pointer", id: "cb-key"}, gBoard);
-    el("rect", {x: BX + 360, y: BY + 50, width: 26, height: 26, rx: 3, fill: "#cfd3da"}, key);
-    el("circle", {cx: BX + 373, cy: BY + 63, r: 8, fill: "#25272d", class: "cap"}, key);
-    el("text", {x: BX + 373, y: BY + 90, fill: "#8a8f99", "font-size": 8, "text-anchor": "middle"}, gBoard).textContent = "KEY (PA0)";
+    // Keep the electrical terminals in world coordinates. Artwork uses PCB-local coordinates.
+    const board = el("g",{transform:"translate("+BX+" "+BY+")"},gBoard);
+    const rect = (x,y,width,height,fill,rx=1,parent=board) =>
+      el("rect",{x,y,width,height,fill,rx},parent);
+    const print = (x,y,text,size=7,fill="#d9dfe2") =>
+      el("text",{x,y,fill,"font-size":size,"font-family":"Arial, sans-serif","font-weight":600,"text-anchor":"middle"},board).textContent=text;
+    const defs=el("defs",{},board);
+    for (const [id,colors] of Object.entries({
+      laminate:["#2e3740","#1a2028","#10141c","#222833"],
+      gold:["#ffe4a0","#cd853c","#f8c66d","#ffe7a1"],
+      tin:["#9497a2","#f9fcff","#a0a4ae","#dce0e8","#717886"],
+      package:["#464c55","#282d34","#191c23"]
+    })) {
+      const gradient=el("linearGradient",{id,x2:id==="tin"?0:1,y2:1},defs);
+      colors.forEach((color,i)=>el("stop",{offset:i/(colors.length-1),"stop-color":color},gradient));
+    }
+    const tin="url(#tin)", gold="url(#gold)";
+    rect(0,4,BW,BH,"#050911",8);
+    rect(0,0,BW,BH,"url(#laminate)",8).setAttribute("stroke","#616875");
+    // Copper routes beneath the solder mask
+    for (let i=0;i<17;i++) {
+      for (const sign of [1,-1]) {
+        const x=44+i*PITCH, y=75-61*sign;
+        const target=200+(i-8)*4, dy=sign*(21+Math.abs(i-8)*2);
+        el("path",{d:"M"+x+" "+y+"v"+dy+"l"+(i<8?12:-12)+" "+12*sign+"H"+target+"V75",
+          fill:"none",stroke:"#46515c",opacity:.6,"stroke-width":.7},board);
+      }
+    }
+    for (const y of [15,135]) {
+      el("circle",{cx:15,cy:y,r:8,fill:gold},board);
+      el("circle",{cx:15,cy:y,r:5.4,fill:"#0b111b"},board);
+    }
+    // USB socket, regulator and passives
+    rect(-14,51,42,52,"#080c11",4);
+    rect(-13,49,42,52,tin,3);
+    for (const y of [55,89]) {
+      rect(0,y,15,6,"#676b71"); rect(1,y+1,12,4,"#292d34");
+    }
+    rect(-15,49,5,52,tin);
+    rect(-10,49,1,52,"#535860");
+    rect(25,57,7,36,tin);
+    function passive(x,y,brown=false) {
+      rect(x,y,11,5,tin,.6);
+      rect(x+2,y,7,5,brown?"#aa8156":"#343740",.3);
+    }
+    for (let i=0;i<5;i++) {
+      passive(37,49+i*12,i%2);
+      passive(126,47+i*12,i%3);
+      passive(248,47+i*12,i%2);
+    }
+    for (const y of [55,66,77]) rect(52,y,25,5,tin);
+    rect(60,49,12,39,"url(#package)");
+    passive(58,96,true);
+    for (const [x,name] of [[87,"PWR"],[108,"PC13"]]) {
+      rect(x-7,52,14,8,tin);
+      const led=rect(x-5,52,10,8,name==="PWR"?"#ff493e":"#24314a");
+      if (name==="PWR") led.setAttribute("filter","url(#glow)");
+      else led.id="cb-pc13";
+      print(x,70,name,6);
+      passive(x-5,80); passive(x-5,93,true);
+    }
+    // STM32F401, 48 contacts
+    const pkg=el("g",{transform:"translate(192 75)"},board);
+    for (let a=0;a<360;a+=90) {
+      const side=el("g",{transform:"rotate("+a+")"},pkg);
+      for (let i=0;i<12;i++) rect(i*4-23.2,-37,2.4,10,tin,.4,side);
+    }
+    rect(-30,-30,61,62,"#06090e",3,pkg);
+    rect(-30,-30,60,60,"url(#package)",3,pkg).setAttribute("stroke","#555a63");
+    el("circle",{cx:-24,cy:-24,r:2,fill:"#14171c"},pkg);
+    print(192,69,"STM32",11,"#c0c8ce");
+    print(192,80,"F401CCU6",7.6,"#a5aab4"); print(192,92,"ARM",6,"#89919d");
+    rect(270,49,32,16,tin,6); rect(273,51,26,12,"#c7cbd6",5);
+    print(286,59,"25.000",6,"#4d5662");
+    for (let i=0;i<3;i++) passive(313,43+i*10,i%2);
+    print(303,86,"BlackPill",14); print(303,99,"STM32F401",8,"#abb7c2");
+    function button(x,name,id) {
+      const group=el("g",{style:"cursor:pointer",id},board);
+      rect(x-15,51,30,31,"#0a0d13",3,group);
+      rect(x-14,50,28,29,tin,3,group);
+      for (const dx of [-10,10]) for (const y of [54,75])
+        el("circle",{cx:x+dx,cy:y,r:1.55,fill:"#333943"},group);
+      el("circle",{cx:x,cy:65,r:9,fill:"#25272d",stroke:"#060910","stroke-width":1.5,class:"cap"},group);
+      print(x,94,name,7.5);
+      return group;
+    }
+    const key=button(364,"KEY (PA0)","cb-key");
+    const reset=button(409,"NRST","cb-reset");
+    reset.addEventListener("mousedown",e=>e.stopPropagation());
+    reset.addEventListener("click",()=>document.getElementById("brestart").click());
     key.addEventListener("mousedown", e => { e.stopPropagation(); key.querySelector(".cap").setAttribute("fill", "#ff9d2e"); api.post("/api/input", {pin: "A0", level: 0});
       const up = () => { key.querySelector(".cap").setAttribute("fill", "#25272d"); api.post("/api/input", {pin: "A0", level: null}); removeEventListener("mouseup", up); }; addEventListener("mouseup", up); });
-    el("rect", {x: BX + 400, y: BY + 50, width: 26, height: 26, rx: 3, fill: "#cfd3da"}, gBoard);
-    el("circle", {cx: BX + 413, cy: BY + 63, r: 8, fill: "#25272d"}, gBoard);
-    el("text", {x: BX + 413, y: BY + 90, fill: "#8a8f99", "font-size": 8, "text-anchor": "middle"}, gBoard).textContent = "NRST";
     // header pins
     for (const p of boardPins) {
       const g = el("g", {class: "term", "data-t": p.id}, gBoard);
-      el("rect", {x: p.x - 6, y: p.y - 6, width: 12, height: 12, rx: 2, fill: "#3a3d45", stroke: "#111", class: "pad"}, g);
-      el("circle", {cx: p.x, cy: p.y, r: 3, fill: "#111"}, g);
+      el("rect", {x: p.x - 6, y: p.y - 6, width: 12, height: 12, rx: 2, fill: gold, stroke: "#111", class: "pad"}, g);
+      el("circle", {cx: p.x, cy: p.y, r: 3.4, fill: "#0b1017", stroke:"#94703d"}, g);
       el("text", {x: p.x, y: p.row === "t" ? p.y + 17 : p.y - 11, fill: /GND/.test(p.name) ? "#9aa0ab" : /3V3|5V|VB/.test(p.name) ? "#ff8b8b" : "#d6dae2",
-                   "font-size": 7.5, "text-anchor": "middle", "pointer-events": "none"}, gBoard).textContent = p.name;
+                   "font-size": 8, "font-weight":600, "text-anchor": "middle", "pointer-events": "none"}, gBoard).textContent = p.name;
     }
   }
   function partSVG(p) {
@@ -83,6 +154,8 @@ const Circuit = (() => {
     if (t === "led") {
       el("line", {x1: -6, y1: 8, x2: -6, y2: 24, stroke: "#bbb", "stroke-width": 2}, body); el("line", {x1: 6, y1: 8, x2: 6, y2: 24, stroke: "#bbb", "stroke-width": 2}, body);
       el("path", {d: "M-11 8 L-11 -4 A11 11 0 0 1 11 -4 L11 8 Z", fill: LED_COLORS[p.props.color] + "55", stroke: LED_COLORS[p.props.color], "stroke-width": 1.5, class: "lens"}, body);
+      el("rect",{x:-13,y:6,width:26,height:4,rx:1.5,fill:LED_COLORS[p.props.color],opacity:.85},body);
+      el("path",{d:"M-7 -3 Q-7 -9 -2 -10",stroke:"#ffffff9a","stroke-width":2.5,fill:"none","stroke-linecap":"round"},body);
       el("text", {x: -6, y: 40, "font-size": 7, fill: "#8a8f99", "text-anchor": "middle"}, body).textContent = "A";
       el("text", {x: 6, y: 40, "font-size": 7, fill: "#8a8f99", "text-anchor": "middle"}, body).textContent = "K";
     } else if (t === "rgb") {
@@ -133,7 +206,7 @@ const Circuit = (() => {
       const a = termPos(w.a), b = termPos(w.b); if (!a || !b) return;
       const isSel = sel && sel.wire === i;
       el("path", {d: wirePath(a, b), stroke: "#000", "stroke-width": isSel ? 7 : 5, fill: "none", opacity: .35, "pointer-events": "none"}, gWires);
-      el("path", {d: wirePath(a, b), stroke: w.color, "stroke-width": isSel ? 5 : 3, fill: "none", class: "wire", "data-w": i, "stroke-linecap": "round", style: "cursor:pointer"}, gWires);
+      el("path", {d: wirePath(a, b), stroke: w.color === "#3c3c3c" ? "#8091a8" : w.color, "stroke-width": isSel ? 5 : 3, fill: "none", class: "wire", "data-w": i, "stroke-linecap": "round", style: "cursor:pointer"}, gWires);
     });
     renderToolbar();
     update();
@@ -221,7 +294,7 @@ const Circuit = (() => {
     for (const p of boardPins) {
       const pad = gBoard.querySelector(`[data-t="${p.id}"] .pad`); if (!pad) continue;
       const gp = gpioOf(p.name), st = live && gp && S.pins[gp];
-      let fill = /GND/.test(p.name) ? "#30333a" : /3V3|5V/.test(p.name) ? "#5a2a2a" : "#3a3d45";
+      let fill = "url(#gold)";
       if (st) fill = st.mode === "output" ? (st.level ? "#ffd54a" : "#4a5060") : st.mode === "alternate" && !/A13|A14|A15|B3|B4/.test(gp) ? "#c58bff" : st.mode === "input" && (st.pull !== "none" || st.override != null) ? (st.level ? "#52d0a0" : "#1f5a45") : fill;
       pad.setAttribute("fill", fill);
       const n = E.netOf(p.id); pad.setAttribute("stroke", n && n.short ? "#ff3030" : "#111"); pad.setAttribute("stroke-width", n && n.short ? 3 : 1);
@@ -266,14 +339,17 @@ const Circuit = (() => {
   function addPart(type, x, y, props) {
     const id = "p" + (nextId++); const pos = x == null ? freeSpot() : [x, y];
     M.parts.push({id, type, x: pos[0], y: pos[1], rot: 0, props: Object.assign({}, LIB[type].props, props || {})});
-    sel = {part: id}; redraw(); save(); if (x == null) fit(); return id;
+    // Auto-wire supplies coordinates and saves the completed circuit once.
+    if (x == null) { sel = {part:id}; redraw(); save(); fit(); }
+    return id;
   }
   function freeSpot() { const n = M.parts.length; return [BX + 30 + (n % 8) * 55, BY - 120 - Math.floor(n / 8) * 90]; }
-  function addWire(a, b) {
+  function addWire(a, b, batch=false) {
     if (a === b || M.wires.some(w => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return;
     const an = pinById[a] && pinById[a].name, bn = pinById[b] && pinById[b].name;
     const color = /GND/.test(an + bn) ? "#222" : /3V3|5V/.test(an + bn) ? "#e53935" : WIRE_COLORS[M.wires.length % WIRE_COLORS.length];
-    M.wires.push({a, b, color: color === "#222" ? "#3c3c3c" : color}); redraw(); save();
+    M.wires.push({a, b, color: color === "#222" ? "#8091a8" : color});
+    if (!batch) { redraw(); save(); }
   }
   function del() {
     if (!sel) return;
@@ -285,7 +361,7 @@ const Circuit = (() => {
     if (!toolbar) return;
     const p = sel && sel.part && M.parts.find(q => q.id === sel.part);
     if (!p) { toolbar.innerHTML = sel && sel.wire != null ? `Wire selected <button data-a="del">🗑 Delete</button> <span class="mut">(or press Delete)</span>` :
-      `<span class="mut">Drag a part to move it · click a pin/leg, then another to connect a wire · select + <kbd>Del</kbd> deletes · <kbd>R</kbd> rotates · wheel = zoom, drag background = pan</span>`; bindTb(); return; }
+      ""; bindTb(); return; }
     let h = `<b>${LIB[p.type].name}</b> `;
     if (p.type === "led") h += `<select data-p="color">${Object.keys(LED_COLORS).map(c => `<option ${c === p.props.color ? "selected" : ""}>${c}</option>`).join("")}</select>`;
     if (p.type === "rgb" || p.type === "seg7") h += `<select data-p="common">${["cathode", "anode"].map(c => `<option value="${c}" ${c === p.props.common ? "selected" : ""}>common ${c}</option>`).join("")}</select>`;
@@ -321,6 +397,8 @@ const Circuit = (() => {
     pan = {x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y};
   }
   function onMove(ev) {
+    // The hidden circuit shares its tooltip with the Pinout view.
+    if (!svg.getClientRects().length) return;
     const w = toWorld(ev);
     if (drag) { drag.p.x = Math.round((w[0] - drag.dx) / 5) * 5; drag.p.y = Math.round((w[1] - drag.dy) / 5) * 5; drag.moved = true;
       const g = gParts.querySelector(`[data-id="${drag.p.id}"]`); if (g) g.setAttribute("transform", `translate(${drag.p.x},${drag.p.y}) rotate(${drag.p.rot || 0})`);
@@ -350,16 +428,30 @@ const Circuit = (() => {
     const pins = AN.analysis.pins; let n = 0;
     const used = new Set(M.wires.flatMap(w => [w.a, w.b]));
     const gndPins = boardPins.filter(p => p.name === "GND");
-    for (const [k, info] of Object.entries(pins)) {
-      const bp = boardPins.find(p => p.name === k); if (!bp || used.has(bp.id) || k === "C13" && info.mode.startsWith("output")) continue;
-      const above = bp.row === "t", stag = (n % 2) * 60, y = above ? BY - 70 - stag : BY + BH + 70 + stag, gnd = gndPins.find(g => g.row === bp.row) || gndPins[0];
+    const slots = {t:[], b:[]};
+    const candidates = Object.entries(pins).map(([k,info]) => ({
+      bp:boardPins.find(p=>p.name===k), info
+    })).filter(({bp,info})=>bp && !used.has(bp.id) && /^(output|input|interrupt)/.test(info.mode)
+      && !(bp.name==="C13" && info.mode.startsWith("output")));
+    for (const {bp} of candidates) slots[bp.row].push(bp.x);
+    for (const row of Object.values(slots)) row.sort((a,b)=>a-b);
+    for (const {bp,info} of candidates) {
+      const above = bp.row === "t", row = slots[bp.row];
+      const idx = row.indexOf(bp.x), stagger = row.length>7;
+      const pitch = stagger ? 36 : 60;
+      const center = Math.max(BX+pitch*(row.length-1)/2,
+        Math.min(BX+BW-pitch*(row.length-1)/2,(row[0]+row[row.length-1])/2));
+      const x = center + (idx-(row.length-1)/2)*pitch;
+      const gap = 68 + (stagger && idx%2 ? 82 : 0);
+      const y = above ? BY-gap : BY+BH+gap;
+      const gnd = gndPins.find(g => g.row === bp.row) || gndPins[0];
       if (info.mode.startsWith("output")) {
-        const id = addPart("led", bp.x, y + (above ? -10 : 0), {color: ["red", "green", "yellow", "blue", "orange", "white"][n % 6]});
+        const id = addPart("led", x, y + (above ? -10 : 0), {color: ["red", "green", "yellow", "blue", "orange", "white"][n % 6]});
         if (above) M.parts.find(p => p.id === id).rot = 180;
-        addWire(`${id}:A`, bp.id); addWire(`${id}:K`, gnd.id); n++;
+        addWire(`${id}:A`, bp.id, true); addWire(`${id}:K`, gnd.id, true); n++;
       } else if (info.mode.startsWith("input") || info.mode.startsWith("interrupt")) {
-        const id = addPart("button", bp.x, y);
-        addWire(`${id}:1`, bp.id); addWire(`${id}:2`, info.pull === "pulldown" ? boardPins.find(p => /3V3/.test(p.name) && p.row === bp.row).id : gnd.id); n++;
+        const id = addPart("button", x, y);
+        addWire(`${id}:1`, bp.id, true); addWire(`${id}:2`, info.pull === "pulldown" ? boardPins.find(p => /3V3/.test(p.name) && p.row === bp.row).id : gnd.id, true); n++;
       }
     }
     sel = null; redraw(); save(); fit();
@@ -370,15 +462,25 @@ const Circuit = (() => {
   function init(container, opts) {
     api = opts;
     container.innerHTML = `<div class="cbar">
-        ${Object.entries(LIB).map(([k, v]) => `<button data-add="${k}" title="Add ${v.name}">＋ ${v.name}</button>`).join("")}
-        <span style="flex:1"></span>
-        <button id="cauto" title="Put an LED on every output pin and a button on every input pin from your code">⚡ Auto-wire from code</button>
-        <button id="csound" title="Play buzzer sound">🔇</button>
-        <button id="cexp" title="Save circuit to a file">⤓</button><button id="cimp" title="Load circuit from a file">⤒</button>
-        <button id="cclear" title="Remove all parts">🧹</button></div>
-      <div class="ctool" id="ctool"></div><div class="cwarn" id="cwarn"></div>
+        <details id="addMenu"><summary>${icon("plus")} Add part ${icon("down")}</summary>
+          <div class="parts">${Object.entries(LIB).map(([k,v]) => `<button data-add="${k}">${icon("plus")} ${v.name}</button>`).join("")}</div>
+        </details>
+        <button id="cauto" title="Connect LEDs and buttons from your code">${icon("wire")}Auto-wire</button>
+        <span class="grow"></span>
+        <button id="csound" title="Play buzzer sound">${icon("mute")}</button>
+        <button id="cimp" title="Import circuit">${icon("import")}</button>
+        <button id="cexp" title="Export circuit">${icon("export")}</button>
+        <button id="cclear" title="Remove all parts">${icon("trash")}</button>
+      </div>
+      <div class="zoom">
+        <button data-zoom="fit" title="Fit circuit">${icon("fit")}</button>
+        <button data-zoom="out" title="Zoom out">${icon("minus")}</button>
+        <span id="zoomValue"></span>
+        <button data-zoom="in" title="Zoom in">${icon("plus")}</button>
+      </div>
+      <div class="ctool" id="ctool"></div><span class="boardname">BLACKPILL  /  STM32F401</span><div class="cwarn" id="cwarn"></div>
       <svg class="csvg" id="csvg"><defs><filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#22262e"/></pattern></defs>
+        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#34455b"/></pattern></defs>
         <rect x="-5000" y="-5000" width="10000" height="10000" fill="url(#grid)"/><g id="cg"></g></svg>
       <input type="file" id="cfile" accept=".json" style="display:none">`;
     svg = container.querySelector("#csvg"); root = svg.querySelector("#cg"); toolbar = container.querySelector("#ctool");
@@ -386,10 +488,24 @@ const Circuit = (() => {
     tmpWire = el("path", {stroke: "#5aa9ff", "stroke-width": 2, "stroke-dasharray": "5 4", fill: "none", "pointer-events": "none"}, root);
     tip = document.getElementById("tip");
     drawBoard();
-    container.querySelectorAll("[data-add]").forEach(b => b.onclick = () => addPart(b.dataset.add));
+    const menu = container.querySelector("#addMenu");
+    document.addEventListener("pointerdown", e => { if (!menu.contains(e.target)) menu.open = false; });
+    container.querySelectorAll("[data-add]").forEach(b => b.onclick = () => {
+      menu.open = false;
+      addPart(b.dataset.add);
+    });
+    container.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => {
+      if (b.dataset.zoom === "fit") return fit();
+      const {width,height} = svg.getBoundingClientRect();
+      const old = view.k;
+      view.k = Math.max(.25, Math.min(4, old * (b.dataset.zoom === "in" ? 1.2 : 1/1.2)));
+      view.x += width/2 * (1/old - 1/view.k);
+      view.y += height/2 * (1/old - 1/view.k);
+      applyView();
+    });
     container.querySelector("#cauto").onclick = autoWire;
     container.querySelector("#cclear").onclick = () => { if (confirm("Remove all parts and wires?")) { M = {parts: [], wires: []}; sel = null; redraw(); save(); } };
-    container.querySelector("#csound").onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? "🔊" : "🔇"; if (!soundOn) for (const k in oscs) sound(k, false); };
+    container.querySelector("#csound").onclick = e => { soundOn = !soundOn; e.currentTarget.innerHTML = icon(soundOn ? "sound" : "mute"); e.currentTarget.setAttribute("aria-pressed",soundOn); if (!soundOn) for (const k in oscs) sound(k, false); };
     container.querySelector("#cexp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(M, null, 1)], {type: "application/json"})); a.download = "circuit.json"; a.click(); };
     container.querySelector("#cimp").onclick = () => container.querySelector("#cfile").click();
     container.querySelector("#cfile").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { load(JSON.parse(await f.text())); save(); } catch (x) { alert("Not a circuit file."); } e.target.value = ""; };
@@ -401,15 +517,16 @@ const Circuit = (() => {
       if (!container.offsetParent || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       if (e.key === "Delete" || e.key === "Backspace") { del(); e.preventDefault(); }
       if (e.key === "r" || e.key === "R") rotateSel();
+      if (e.key === "Escape") menu.open = false;
       if (e.key === "Escape" && wiring) { wiring = null; tmpWire.setAttribute("d", ""); }
     });
-    new ResizeObserver(() => applyView()).observe(svg);
+    new ResizeObserver(fit).observe(svg);
     fit();
   }
   function fit() { const r = svg.getBoundingClientRect(); if (!r.width) return;
     const xs = [BX - 30, BX + BW + 30, ...M.parts.map(p => p.x - 60), ...M.parts.map(p => p.x + 60)], ys = [BY - 40, BY + BH + 40, ...M.parts.map(p => p.y - 70), ...M.parts.map(p => p.y + 70)];
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    view.k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0), 2.2); view.x = (x0 + x1) / 2 - r.width / view.k / 2; view.y = (y0 + y1) / 2 - r.height / view.k / 2; applyView(); }
+    view.k = Math.min(r.width / (x1 - x0), Math.max(65,r.height - 88) / (y1 - y0 - 58), 2.2); view.x = (x0 + x1) / 2 - r.width / view.k / 2; view.y = (y0 + y1) / 2 - r.height / view.k / 2; applyView(); }
   function load(c) {
     M = c && c.parts ? c : {parts: [], wires: []};
     nextId = 1 + Math.max(0, ...M.parts.map(p => +p.id.slice(1) || 0)); sel = null; redraw(); setTimeout(fit, 30);
