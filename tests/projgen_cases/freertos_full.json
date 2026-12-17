@@ -1,5 +1,5 @@
 {
-  "description": "FreeRTOS (CMSIS_V2): 2 tasks, binary semaphore, mutex, queue, PA1..PA4 outputs, TIM3 output-compare timer interrupt (like the exam project). TIM3 ISR releases the semaphore -> task 2 toggles PA2; task 1 toggles PA1 and feeds the queue -> task 2 toggles PA3 under the mutex.",
+  "description": "FreeRTOS (CMSIS_V2): 2 tasks, binary semaphore, mutex, queue, PA1..PA4 outputs, TIM3 output-compare timer interrupt (like the reference project). TIM3 ISR releases the semaphore -> task 2 toggles PA2; task 1 toggles PA1 and feeds the queue -> task 2 toggles PA3 under the mutex.",
   "config": {
     "pins": {"PA1": {"mode": "output", "label": "LED1"}, "PA2": {"mode": "output"}, "PA3": {"mode": "output"},
              "PA4": {"mode": "output"}},

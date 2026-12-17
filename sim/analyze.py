@@ -391,7 +391,7 @@ def analyze(files, label_map=None):
                                "hint": "With FreeRTOS, interrupts that call FreeRTOS (…FromISR, osSemaphoreRelease, osMessageQueuePut) need priority 5..15: "
                                        f"HAL_NVIC_SetPriority({irq}_IRQn, 5, 0);  (CubeMX: NVIC tab, tick 'Uses FreeRTOS functions'). Otherwise FreeRTOS stops the program."})
         created = {t.get("handle") for t in rt["tasks"]} | set(re.findall(r"osThreadNew[^;]*;", allcode))
-        for m in re.finditer(r"(?:vTaskNotifyGiveFromISR|xTaskNotifyFromISR|xTaskNotifyGive|xTaskNotify|vTaskResume|xTaskResumeFromISR)\s*\(\s*(\w+)", allcode):
+        for m in re.finditer(r"(?:vTaskNotifyGiveFromISR|xTaskNotifyFromISR|xTaskNotifyGive|xTaskNotify|vTaskResume|xTaskResumeFromISR)\s*\(\s*(\w+)\s*(?=[,)])", allcode):
             hnd = m.group(1)
             if hnd != "NULL" and not re.search(rf"&\s*{hnd}\b|\b{hnd}\s*=\s*(osThreadNew|xTaskGetHandle)", allcode):
                 issues.append({"sev": "error", "line": line_of(allcode, m.start()), "msg": f"Task handle `{hnd}` is used but never filled in.",

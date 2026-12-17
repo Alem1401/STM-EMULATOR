@@ -554,7 +554,15 @@ class H(BaseHTTPRequestHandler):
                 self._json(projgen.default_config())
             except Exception as e:
                 self._json({"error": str(e)})
-        elif p in ("/circuit.js", "/configurator.js"):
+        elif p == "/api/tutorial":
+            b = open(os.path.join(ROOT, "TUTORIAL.md"), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/markdown; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif p in ("/circuit.js", "/configurator.js", "/tutorial.js", "/tutorial_widgets.js"):
             b = open(os.path.join(GUI_DIR, p[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript; charset=utf-8")
@@ -570,7 +578,9 @@ class H(BaseHTTPRequestHandler):
         elif p == "/api/examples":
             self._json(examples())
         elif p.startswith("/api/example?"):
-            m = re.search(r"name=([\w.\-]+)", p)
+            m = re.search(r"name=((?:tutorial(?:/|%2F))?[\w\-]+\.c)\b", p)
+            if m:
+                m = re.match(r"(.*)", m.group(1).replace("%2F", "/"))
             f = os.path.join(EXAMPLES, m.group(1)) if m else ""
             self._json({"text": open(f, encoding="utf-8").read()} if m and os.path.exists(f) else {"text": ""})
         elif p == "/api/setup":

@@ -110,7 +110,7 @@ const Configurator = (() => {
     const c = C.clock, k = clocks();
     const box = (t, v, bad) => `<div class="cf-box ${bad ? "bad" : ""}"><span>${t}</span><b>${v}</b></div>`;
     return `<div class="cf-presets">Presets: <button data-preset="hsi">HSI 16 MHz (reset)</button><button data-preset="pll84hsi">PLL 84 MHz from HSI</button>
-        <button data-preset="pll84hse">PLL 84 MHz from HSE</button><button data-preset="exam10">PLL 80 MHz, AHB /8 → 10 MHz</button></div>
+        <button data-preset="pll84hse">PLL 84 MHz from HSE</button><button data-preset="ref10">PLL 80 MHz, AHB /8 → 10 MHz (tutorial project)</button></div>
       <div class="cf-clk">
         <div class="cf-col"><h4>Oscillators</h4>${box("HSI RC", "16 MHz")}${box("HSE crystal", "25 MHz")}<div class="cf-mut">Blackpill has a 25 MHz crystal</div></div>
         <div class="cf-arrow">→</div>
@@ -244,7 +244,7 @@ const Configurator = (() => {
     root.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const [k, i] = b.dataset.rm.split("."); C.freertos[k].splice(+i, 1); render(); });
     root.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
       const P = {hsi: {sysclk_source: "HSI", ahb: 1, apb1: 1, apb2: 1}, pll84hsi: {sysclk_source: "PLL", pll_source: "HSI", pllm: 16, plln: 336, pllp: 4, pllq: 7, ahb: 1, apb1: 2, apb2: 1},
-        pll84hse: {sysclk_source: "PLL", pll_source: "HSE", pllm: 25, plln: 336, pllp: 4, pllq: 7, ahb: 1, apb1: 2, apb2: 1}, exam10: {sysclk_source: "PLL", pll_source: "HSI", pllm: 8, plln: 80, pllp: 2, pllq: 4, ahb: 8, apb1: 1, apb2: 1}}[b.dataset.preset];
+        pll84hse: {sysclk_source: "PLL", pll_source: "HSE", pllm: 25, plln: 336, pllp: 4, pllq: 7, ahb: 1, apb1: 2, apb2: 1}, ref10: {sysclk_source: "PLL", pll_source: "HSI", pllm: 8, plln: 80, pllp: 2, pllq: 4, ahb: 8, apb1: 1, apb2: 1}}[b.dataset.preset];
       Object.assign(C.clock, P); render(); });
     root.querySelectorAll("[data-k]").forEach(inp => {
       const ev = inp.tagName === "SELECT" || inp.type === "checkbox" || inp.type === "radio" ? "change" : "change";

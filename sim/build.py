@@ -28,6 +28,8 @@ GCC_GLOBS = [r"C:\ST\STM32CubeIDE_*\STM32CubeIDE\plugins\*gnu-tools-for-stm32*\t
              os.path.join(ROOT, "tools", "*", "bin", "arm-none-eabi-gcc.exe")]
 
 HINTS = [
+    (r"expected expression before '\)' token \(inside macro pdMS_TO_TICKS\)",
+     "pdMS_TO_TICKS() needs a number of milliseconds, e.g. pdMS_TO_TICKS(100). To wait as long as needed (mutex/semaphore) use portMAX_DELAY."),
     (r"expected '=', ',', ';', 'asm' or '__attribute__' before '\{' token",
      "The line(s) just ABOVE this one are not finished: usually a function header without a body, or a missing ';' or '}'."),
     (r"expected declaration specifiers before", "Something above this line is not closed - look for a missing '}' or a function header without a body."),
@@ -129,6 +131,11 @@ def parse_gcc(text, work):
             f = os.path.basename(m.group(1))
             sev = "error" if "error" in m.group(4) else m.group(4)
             if sev == "note":
+                # error inside a library macro (e.g. pdMS_TO_TICKS in projdefs.h): point it at the student's line
+                em = re.match(r"in expansion of macro '(\w+)'", m.group(5))
+                if em and diags and f.endswith(".c") and not diags[-1].get("moved") and not diags[-1]["file"].endswith(".c"):
+                    diags[-1].update(file=f, line=int(m.group(2)), col=int(m.group(3)), moved=True,
+                                     msg=diags[-1]["msg"] + f" (inside macro {em.group(1)})")
                 continue
             diags.append({"file": f, "line": int(m.group(2)), "col": int(m.group(3)), "sev": sev, "msg": m.group(5)})
             continue

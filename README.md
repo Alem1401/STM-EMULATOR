@@ -101,6 +101,11 @@ Tabs below the board:
 - **Code check** — what your code configures (pins, clock, timers, tasks)
 - **Generated files** — the files CubeMX would have generated, added by the emulator
 
+**📖 Tutorial** (also readable here: [TUTORIAL.md](TUTORIAL.md)) is a guided tutorial that builds a complete program step by step, with animated, interactive
+demonstrations: the clock tree, **how the timer prescaler and period work** (with a calculator), PWM, GPIO pin masks,
+FreeRTOS tasks on a live timeline, a timer interrupt that wakes tasks, mutex and semaphore, a debugging checklist and
+exercises. Short check-yourself questions explain the answer, and every lesson can load its code into the editor.
+
 Example programs are in the **📚 Examples** menu (LED blink, button interrupt, timer, PWM, UART, FreeRTOS …).
 
 ### Writing code without STM32CubeIDE — 🆕 New project / 🛠 Configure
